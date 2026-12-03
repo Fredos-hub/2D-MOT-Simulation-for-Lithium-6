@@ -212,6 +212,16 @@ class LightAtomInteraction:
         """
         pass
 
+    def calculate_transition_strength(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Returns the line strength |CG|^2 for the given transition."""
+        return 0.0
+
     def calculate_transition_frequency_shift(
         self,
         polarization: int,

@@ -6,6 +6,7 @@ import numpy as np
 import scipy.constants as scc
 from numba import get_num_threads, get_thread_id, njit, prange
 
+import src.interaction_wrappers.common as common
 from util.simulation_typing import (
     ECSAtoms,
     ECSLasers,
@@ -76,7 +77,6 @@ def absorption_and_emission_default_timestep(
     transition_frequency = simulation_atoms.transition_frequency
     natural_linewidth = simulation_atoms.natural_linewidth
     atom_mass = simulation_atoms.mass
-    saturation_intensity = simulation_atoms.saturation_intensity
     n_ground_states = simulation_interaction.number_of_ground_states
     n_excited_states = simulation_interaction.number_of_excited_states
 
@@ -110,6 +110,10 @@ def absorption_and_emission_default_timestep(
     work_eff_trans_freq = np.empty(
         (nthreads, n_excited_states, 3), dtype=np.float64
     )
+    # Line strengths are laser-independent too: one lookup per substep.
+    work_strength = np.empty(
+        (nthreads, n_excited_states, 3), dtype=np.float64
+    )
     work_branch = np.empty(
         (nthreads, n_excited_states, n_ground_states, 3), dtype=np.float64
     )
@@ -125,6 +129,7 @@ def absorption_and_emission_default_timestep(
         saturation_parameters = work_sat[tid]
         excitation_rates = work_exc_rates[tid]
         eff_trans_freq = work_eff_trans_freq[tid]
+        strengths = work_strength[tid]
         branching_ratios = work_branch[tid]
 
         # main loop for this atom
@@ -151,6 +156,12 @@ def absorption_and_emission_default_timestep(
                     )
                     eff_trans_freq[ex, pol] = (
                         zeeman_shift + transition_frequency
+                    )
+                    strengths[ex, pol] = simulation_interaction.calculate_transition_strength(
+                        polarization=pol,
+                        ground_state=atom_ground_state,
+                        excited_state=ex,
+                        magnetic_field_strength=b_norm,
                     )
 
             # Per-laser geometry + saturation, accumulating total saturation.
@@ -214,21 +225,21 @@ def absorption_and_emission_default_timestep(
                                 relI = relI1
                             else:
                                 relI = relI2
-                            sat = simulation_interaction.calculate_saturation_parameter(
-                                polarization=pol,
-                                magnetic_field_strength=b_norm,
-                                ground_state=atom_ground_state,
-                                excited_state=ex,
-                                laser_intensity=relI,
-                                natural_linewidth=natural_linewidth,
-                                saturation_intensity=saturation_intensity,
-                                effective_transition_frequency=eff_trans_freq[
-                                    ex, pol
-                                ],
-                                doppler_shift=doppler_j,
-                                laser_beam_frequency=laser_freq_j,
-                                detuning=detuning_j,
-                            )
+                            strength = strengths[ex, pol]
+                            if strength == 0.0:
+                                sat = 0.0
+                            else:
+                                sat = common._calculate_saturation_parameter(
+                                    effective_transition_frequency=eff_trans_freq[
+                                        ex, pol
+                                    ],
+                                    doppler_shift=doppler_j,
+                                    laser_beam_frequency=laser_freq_j,
+                                    detuning=detuning_j,
+                                    transition_strength=strength,
+                                    laser_intensity=relI,
+                                    natural_linewidth=natural_linewidth,
+                                )
                             saturation_parameters[j, ex, pol] = sat
                             total_saturation_parameter += sat
                 else:

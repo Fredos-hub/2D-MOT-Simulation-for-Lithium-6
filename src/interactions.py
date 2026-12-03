@@ -114,6 +114,14 @@ class Lithium6LevelInteraction:
             excitation_rates=excitation_rates,
         )
 
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
+    ):
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return self.branch_table[excited_state][ground_state][polarization]
+
     def calculate_saturation_parameter(
         self,
         polarization: int,
@@ -161,9 +169,9 @@ class Lithium6LevelInteraction:
         float
             Saturation parameter for the transition.
         """
-        transition_strength = self.branch_table[excited_state][ground_state][
-            polarization
-        ]
+        transition_strength = self.calculate_transition_strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
+        )
         saturation_parameter = common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
             doppler_shift=doppler_shift,
@@ -325,6 +333,19 @@ class Lithium18LevelInteraction:
             excitation_rates=excitation_rates,
         )
 
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
+    ):
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return elw.calculate_transition_strength(
+            GS=ground_state,
+            ES=excited_state,
+            pol=polarization,
+            B=magnetic_field_strength,
+        )
+
     def calculate_saturation_parameter(
         self,
         polarization: int,
@@ -372,11 +393,8 @@ class Lithium18LevelInteraction:
         float
             Saturation parameter for the transition.
         """
-        transition_strength = elw.calculate_transition_strength(
-            GS=ground_state,
-            ES=excited_state,
-            pol=polarization,
-            B=magnetic_field_strength,
+        transition_strength = self.calculate_transition_strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
         )
 
         saturation_parameter = common._calculate_saturation_parameter(
@@ -476,6 +494,16 @@ class Lithium6DiagonalizerInteraction:
             excitation_rates=excitation_rates,
         )
 
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
+    ):
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return diw.strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
+        )
+
     def calculate_saturation_parameter(
         self,
         polarization: int,
@@ -491,7 +519,7 @@ class Lithium6DiagonalizerInteraction:
         detuning: float,
     ):
         """Diagonalize for the transition strength, then delegate to common."""
-        transition_strength = diw.strength(
+        transition_strength = self.calculate_transition_strength(
             polarization, ground_state, excited_state, magnetic_field_strength
         )
         return common._calculate_saturation_parameter(
@@ -579,6 +607,19 @@ class Lithium6DiagonalizerTableInteraction:
             excitation_rates=excitation_rates,
         )
 
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
+    ):
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        lo, hi, f = diw._bracket(self.b_axis, magnetic_field_strength)
+        s = self.strength_table
+        return (
+            s[lo, ground_state, excited_state, polarization] * (1.0 - f)
+            + s[hi, ground_state, excited_state, polarization] * f
+        )
+
     def calculate_saturation_parameter(
         self,
         polarization: int,
@@ -594,11 +635,8 @@ class Lithium6DiagonalizerTableInteraction:
         detuning: float,
     ):
         """Interpolate the transition strength, then delegate to common."""
-        lo, hi, f = diw._bracket(self.b_axis, magnetic_field_strength)
-        s = self.strength_table
-        transition_strength = (
-            s[lo, ground_state, excited_state, polarization] * (1.0 - f)
-            + s[hi, ground_state, excited_state, polarization] * f
+        transition_strength = self.calculate_transition_strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
         )
         return common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
@@ -690,6 +728,20 @@ class Lithium4LevelInteraction:
         )
         return
 
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
+    ):
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        allowed = flw._is_transition_allowed(
+            polarization=polarization,
+            ground_state=ground_state,
+            excited_state=excited_state,
+            allowed_transitions=self.allowed_transitions,
+        )
+        return 1.0 if allowed else 0.0
+
     def calculate_saturation_parameter(
         self,
         polarization: int,
@@ -737,14 +789,10 @@ class Lithium4LevelInteraction:
         float
             Saturation parameter for the transition.
         """
-        allowed = flw._is_transition_allowed(
-            polarization=polarization,
-            ground_state=ground_state,
-            excited_state=excited_state,
-            allowed_transitions=self.allowed_transitions,
+        transition_strength = self.calculate_transition_strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
         )
-        if allowed:
-            transition_strength = 1.0
+        if transition_strength > 0.0:
             saturation_parameter = common._calculate_saturation_parameter(
                 effective_transition_frequency=effective_transition_frequency,
                 doppler_shift=doppler_shift,
@@ -970,6 +1018,16 @@ class SimpleEighteenLevelInteraction:
             excitation_rates=excitation_rates,
         )
 
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
+    ):
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return self.transition_strength_table[
+            ground_state, excited_state, polarization
+        ]
+
     def calculate_saturation_parameter(
         self,
         polarization: int,
@@ -1017,9 +1075,9 @@ class SimpleEighteenLevelInteraction:
         float
             Saturation parameter for the transition.
         """
-        transition_strength = self.transition_strength_table[
-            ground_state, excited_state, polarization
-        ]
+        transition_strength = self.calculate_transition_strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
+        )
 
         saturation_parameter = common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
