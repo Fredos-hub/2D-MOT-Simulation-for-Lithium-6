@@ -43,6 +43,25 @@ class SimulationSettingsTab(SettingsTab):
         self.defaultStepSpin.setSingleStep(0.1)
         layout.addRow("Default Time Step:", self.defaultStepSpin)
 
+        # Field-change sub-step control (0 G = |B| tiers of the field model)
+        self.substepCapSpin = QDoubleSpinBox()
+        self.substepCapSpin.setRange(0.0, 10.0)
+        self.substepCapSpin.setDecimals(3)
+        self.substepCapSpin.setSingleStep(0.05)
+        self.substepCapSpin.setLocale(QLocale(QLocale.C))
+        self.substepCapSpin.setMaximumWidth(284)
+        self.substepCapSpin.setSuffix(" G")
+        self.substepCapSpin.setSpecialValueText("|B| tiers")
+        layout.addRow("Sub-step Field Cap:", self.substepCapSpin)
+
+        self.substepMaxSpin = QDoubleSpinBox()
+        self.substepMaxSpin.setRange(1.0, 1000.0)
+        self.substepMaxSpin.setDecimals(1)
+        self.substepMaxSpin.setLocale(QLocale(QLocale.C))
+        self.substepMaxSpin.setMaximumWidth(284)
+        self.substepMaxSpin.setSuffix(" μm")
+        layout.addRow("Max Sub-step Length:", self.substepMaxSpin)
+
         # Step resolution
         self.resolutionSpin = QSpinBox()
         self.resolutionSpin.setRange(1, 1_000_000)
@@ -140,6 +159,12 @@ class SimulationSettingsTab(SettingsTab):
         self.defaultStepSpin.valueChanged.connect(
             lambda v: self._update_model("default_time_step", v)
         )
+        self.substepCapSpin.valueChanged.connect(
+            lambda v: self._update_model("substep_field_cap", v)
+        )
+        self.substepMaxSpin.valueChanged.connect(
+            lambda v: self._update_model("substep_max_length", v)
+        )
         # Connect Signal for the Step Resolution SpinBox
         self.resolutionSpin.valueChanged.connect(
             lambda v: self._update_model("step_resolution", v)
@@ -201,6 +226,8 @@ class SimulationSettingsTab(SettingsTab):
             self.resolutionSpin,
             self.maxTimeSpin,
             self.defaultStepSpin,
+            self.substepCapSpin,
+            self.substepMaxSpin,
             self.seed_spin,
             self.interactionCombo,
             self.interactionTableFileEdit,
@@ -214,6 +241,16 @@ class SimulationSettingsTab(SettingsTab):
                 self.defaultStepSpin.setValue(
                     model.safe_get(
                         "Simulation", "default_time_step", default=10
+                    )
+                )
+                self.substepCapSpin.setValue(
+                    model.safe_get(
+                        "Simulation", "substep_field_cap", default=0.2
+                    )
+                )
+                self.substepMaxSpin.setValue(
+                    model.safe_get(
+                        "Simulation", "substep_max_length", default=50.0
                     )
                 )
                 self.resolutionSpin.setValue(

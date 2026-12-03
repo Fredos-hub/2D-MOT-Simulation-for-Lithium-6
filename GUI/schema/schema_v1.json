@@ -343,7 +343,9 @@
         "rate_mode": false,
         "flux": 6.7,
         "macro_particle_weight": 2000,
-        "default_time_step": 10.0
+        "default_time_step": 10.0,
+        "substep_field_cap": 0.2,
+        "substep_max_length": 50.0
       },
       "required": [
         "interaction",
@@ -365,6 +367,8 @@
         "flux": { "type": "number", "minimum": 0, "default": 6.7 },
         "macro_particle_weight": { "type": "number", "minimum": 1, "default": 2000 },
         "default_time_step": { "type": "number", "minimum": 0, "default": 10.0 },
+        "substep_field_cap": { "type": "number", "minimum": 0, "default": 0.2 },
+        "substep_max_length": { "type": "number", "minimum": 1, "default": 50.0 },
         "injection_cutoff_time": { "type": "number", "minimum": 0 },
         "step_mode": { "type": "string" },
         "step_limit": { "type": "integer", "minimum": 1 },
