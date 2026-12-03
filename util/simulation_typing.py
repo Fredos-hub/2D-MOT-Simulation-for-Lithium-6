@@ -219,7 +219,20 @@ class LightAtomInteraction:
         excited_state: int,
         magnetic_field_strength: float,
     ) -> float:
-        """Returns the line strength |CG|^2 for the given transition."""
+        """Optional fast path: line strength |CG|^2 for the given transition."""
+        return 0.0
+
+    def saturation_from_strength(
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
+        """Optional fast path: saturation parameter for a given line strength."""
         return 0.0
 
     def calculate_transition_frequency_shift(
