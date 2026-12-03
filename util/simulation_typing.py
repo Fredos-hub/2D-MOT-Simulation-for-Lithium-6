@@ -179,26 +179,6 @@ class LightAtomInteraction:
         self.number_of_ground_states = 2
         self.number_of_excited_states = 4
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: int,
-        excited_state: int,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift: float,
-        laser_beam_frequency: float,
-        detuning: float,
-    ) -> float:
-        """
-        Returns the saturation parameter s for one (laser, ground, excited, pol) combination.
-        Called once per (laser × excited_state × polarization) per while-loop iteration.
-        """
-        return 0.0
-
     def calculate_rate(
         self,
         saturation_parameters: np.ndarray,
@@ -211,6 +191,29 @@ class LightAtomInteraction:
         Shape of both arrays: (n_lasers, n_excited_states, 3).
         """
         pass
+
+    def calculate_transition_strength(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Line strength |CG|^2 (required; looked up once per sub-step by the kernel)."""
+        return 0.0
+
+    def saturation_from_strength(
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
+        """Saturation parameter for a given line strength (required; called per laser by the kernel)."""
+        return 0.0
 
     def calculate_transition_frequency_shift(
         self,
