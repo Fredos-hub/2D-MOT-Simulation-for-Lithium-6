@@ -7,7 +7,7 @@ from matplotlib import pyplot as plt
 from numba import float64, int32, njit
 from numba.experimental import jitclass
 
-from util.simulation_typing import ECSAtoms
+from util.simulation_typing import ECSAtoms, F64Array, I32Array
 
 # Adaptive step-size B-field thresholds for calculate_max_step_length.
 # Derived from ~0.5 T/m × reference distances.
@@ -37,7 +37,9 @@ class IdealQuadrupoleField:
         self.offset = offset
 
     def calculate_magnetic_field(
-        self, simulation_atoms: ECSAtoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Update the atoms' field vector using the ideal-quadrupole formula."""
         calculate_ideal_quadrupole_field(
@@ -45,8 +47,9 @@ class IdealQuadrupoleField:
         )
 
     def field_at_positions(
-        self, positions: np.ndarray
-    ) -> np.ndarray[np.ndarray]:
+        self,
+        positions: F64Array,
+    ) -> tuple[F64Array, F64Array]:
         """Compute the magnetic field (and its norm) at arbitrary positions.
 
         Used for plotting.
@@ -78,7 +81,9 @@ class IdealQuadrupoleField:
         return B, norm
 
     def calculate_max_step_length(
-        self, simulation_atoms: ECSAtoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Set the adaptive max step length for the atoms from the local field."""
         # Extract the field strengths for these atom IDs
@@ -94,7 +99,11 @@ class IdealQuadrupoleField:
 
         return
 
-    def calculate_mean_free_path(self, mean_excitation_time, atom_velocity):
+    def calculate_mean_free_path(
+        self,
+        mean_excitation_time: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Approximate mean free path between excitation events, in m."""
         mean_free_path = mean_excitation_time * math.sqrt(
             atom_velocity[0] ** 2 + atom_velocity[1] ** 2
@@ -102,7 +111,11 @@ class IdealQuadrupoleField:
 
         return mean_free_path
 
-    def calculate_max_time_step(self, max_step_length, atom_velocity):
+    def calculate_max_time_step(
+        self,
+        max_step_length: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Largest time step keeping the atom within max_step_length, in s."""
         max_time_step = max_step_length / (
             math.sqrt(atom_velocity[0] ** 2 + atom_velocity[1] ** 2) + 1e-12
@@ -151,45 +164,58 @@ class ZeemanField:
     # Method to calculate the magnetic field strength for selected atoms.
 
     def calculate_magnetic_field(
-        self, simulation_atoms: ECSAtoms, atom_ids: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Update the magnetic field strength for the given atoms."""
         calculate_zeeman_field(
             self.B_0,
             self.slower_length,
             simulation_atoms,
-            atom_ids,
+            atom_id,
             self.B_bias,
         )
 
     def calculate_max_step_length(
-        self, simulation_atoms: ECSAtoms, atom_ids: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Compute the max step length for the given atoms from their positions."""
         calculate_zeeman_max_step_length(
             simulation_atoms=simulation_atoms,
-            atom_ids=atom_ids,
+            atom_id=atom_id,
             slower_length=self.slower_length,
             delta_B=self.delta_B,
             delta_B_min=self.delta_B_min,
         )
 
-    def calculate_mean_free_path(self, mean_excitation_time, atom_velocity):
+    def calculate_mean_free_path(
+        self,
+        mean_excitation_time: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Approximate mean free path between excitation events, in m."""
         return calculate_zeeman_mean_free_path(
             mean_excitation_time=mean_excitation_time,
             atom_velocity=atom_velocity,
         )
 
-    def calculate_max_time_step(self, max_step_length, atom_velocity):
+    def calculate_max_time_step(
+        self,
+        max_step_length: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Largest time step keeping the atom within max_step_length, in s."""
         max_time_step = max_step_length / (atom_velocity[1] + 1e-12)
 
         return max_time_step
 
     def field_at_positions(
-        self, positions: np.ndarray
-    ) -> np.ndarray[np.ndarray]:
+        self,
+        positions: F64Array,
+    ) -> tuple[F64Array, F64Array]:
         """Compute the field vector (assumed along y) and its magnitude.
 
         Used for plotting.
@@ -234,7 +260,7 @@ dipole_spec = [
 class DipoleBarMagneticField:
     """Magnetic field from a superposition of permanent bar (dipole) magnets."""
 
-    def __init__(self, n_dipoles):
+    def __init__(self, n_dipoles: int) -> None:
         self.n_dipoles = n_dipoles
         self.positions = np.zeros((n_dipoles, 3), dtype=np.float64)
         self.dimensions = np.zeros((n_dipoles, 3), dtype=np.float64)
@@ -244,7 +270,14 @@ class DipoleBarMagneticField:
         # μ₀/(4π) in SI
         self.mu0_over_4pi = 1e-7
 
-    def add_dipole(self, idx, position, dimension, orientation, magnetization):
+    def add_dipole(
+        self,
+        idx: int,
+        position: F64Array,
+        dimension: F64Array,
+        orientation: F64Array,
+        magnetization: float,
+    ) -> None:
         """Call this once per dipole to set its geometry & magnetization."""
         self.positions[idx] = position
         self.dimensions[idx] = dimension
@@ -258,7 +291,11 @@ class DipoleBarMagneticField:
         orient_unit = orientation / norm_orient
         self.dipole_moment_vectors[idx] = orient_unit * (magnetization * vol)
 
-    def calculate_magnetic_field(self, simulation_atoms, atom_id):
+    def calculate_magnetic_field(
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
+    ) -> None:
         """Update each atom's field vector and magnitude from the bar dipoles."""
         calculate_bar_dipole_field(
             self.n_dipoles,
@@ -270,7 +307,9 @@ class DipoleBarMagneticField:
         )
 
     def calculate_max_step_length(
-        self, simulation_atoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Set the adaptive max step length for the atoms from the local field."""
         B = simulation_atoms.magnetic_field_strength[atom_id]
@@ -287,7 +326,11 @@ class DipoleBarMagneticField:
 
         return
 
-    def calculate_mean_free_path(self, mean_excitation_time, atom_velocity):
+    def calculate_mean_free_path(
+        self,
+        mean_excitation_time: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Approximate mean free path between excitation events, in m."""
         mean_free_path = mean_excitation_time * math.sqrt(
             atom_velocity[0] ** 2
@@ -297,7 +340,11 @@ class DipoleBarMagneticField:
 
         return mean_free_path
 
-    def calculate_max_time_step(self, max_step_length, atom_velocity):
+    def calculate_max_time_step(
+        self,
+        max_step_length: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Largest time step keeping the atom within max_step_length, in s."""
         max_time_step = max_step_length / (
             math.sqrt(
@@ -335,7 +382,7 @@ class CuboidBarMagneticField:
     transverse components carry log terms (axis-aligned ±x/±y/±z magnetization).
     """
 
-    def __init__(self, n_bars):
+    def __init__(self, n_bars: int) -> None:
         self.n_bars = n_bars
         self.positions = np.zeros((n_bars, 3), dtype=np.float64)
         self.half_extents = np.zeros((n_bars, 3), dtype=np.float64)
@@ -343,7 +390,14 @@ class CuboidBarMagneticField:
         self.mag_signed = np.zeros(n_bars, dtype=np.float64)
         self.mu0_over_4pi = 1e-7
 
-    def add_dipole(self, idx, position, dimension, orientation, magnetization):
+    def add_dipole(
+        self,
+        idx: int,
+        position: F64Array,
+        dimension: F64Array,
+        orientation: F64Array,
+        magnetization: float,
+    ) -> None:
         """Store one bar's geometry; magnetization must be axis-aligned (±x/±y/±z)."""
         self.positions[idx] = position
         self.half_extents[idx] = dimension * 0.5
@@ -361,7 +415,11 @@ class CuboidBarMagneticField:
         sign = 1.0 if orientation[axis] >= 0.0 else -1.0
         self.mag_signed[idx] = sign * magnetization
 
-    def calculate_magnetic_field(self, simulation_atoms, atom_id):
+    def calculate_magnetic_field(
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
+    ) -> None:
         """Update one atom's field vector and magnitude (Tesla), written in place."""
         calculate_cuboid_bar_field(
             self.n_bars,
@@ -374,7 +432,10 @@ class CuboidBarMagneticField:
             atom_id,
         )
 
-    def field_at_positions(self, positions):
+    def field_at_positions(
+        self,
+        positions: F64Array,
+    ) -> tuple[F64Array, F64Array]:
         """Vectorized B (Tesla) and |B| at (N,3) positions, for offline plotting."""
         n = positions.shape[0]
         B = np.zeros((n, 3), dtype=np.float64)
@@ -400,7 +461,9 @@ class CuboidBarMagneticField:
     # The step/time helpers are field-magnitude-driven and identical to the
     # dipole-bar model (Don't-Hand-Roll): reuse them verbatim.
     def calculate_max_step_length(
-        self, simulation_atoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Set the adaptive max step length for the atoms from the local field."""
         B = simulation_atoms.magnetic_field_strength[atom_id]
@@ -416,7 +479,11 @@ class CuboidBarMagneticField:
 
         return
 
-    def calculate_mean_free_path(self, mean_excitation_time, atom_velocity):
+    def calculate_mean_free_path(
+        self,
+        mean_excitation_time: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Approximate mean free path between excitation events, in m."""
         mean_free_path = mean_excitation_time * math.sqrt(
             atom_velocity[0] ** 2
@@ -426,7 +493,11 @@ class CuboidBarMagneticField:
 
         return mean_free_path
 
-    def calculate_max_time_step(self, max_step_length, atom_velocity):
+    def calculate_max_time_step(
+        self,
+        max_step_length: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Largest time step keeping the atom within max_step_length, in s."""
         max_time_step = max_step_length / (
             math.sqrt(
@@ -478,17 +549,17 @@ class GridFieldModel:
 
     def __init__(
         self,
-        x_axis,
-        y_axis,
-        z_axis,
-        Bx,
-        By,
-        Bz,
-        bar_positions,
-        bar_half_extents,
-        bar_mag_axis,
-        bar_mag_signed,
-    ):
+        x_axis: F64Array,
+        y_axis: F64Array,
+        z_axis: F64Array,
+        Bx: F64Array,
+        By: F64Array,
+        Bz: F64Array,
+        bar_positions: F64Array,
+        bar_half_extents: F64Array,
+        bar_mag_axis: I32Array,
+        bar_mag_signed: F64Array,
+    ) -> None:
         self.x_axis = x_axis
         self.y_axis = y_axis
         self.z_axis = z_axis
@@ -511,7 +582,11 @@ class GridFieldModel:
         self.bar_mag_signed = bar_mag_signed
         self.mu0_over_4pi = 1e-7
 
-    def calculate_magnetic_field(self, simulation_atoms, atom_id):
+    def calculate_magnetic_field(
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
+    ) -> None:
         """Update one atom's field vector and magnitude (Tesla), in place."""
         calculate_grid_field(
             self.x_axis,
@@ -539,7 +614,10 @@ class GridFieldModel:
             atom_id,
         )
 
-    def field_at_positions(self, positions):
+    def field_at_positions(
+        self,
+        positions: F64Array,
+    ) -> tuple[F64Array, F64Array]:
         """Vectorized B (Tesla) and |B| at (N,3) positions, for offline plotting."""
         n = positions.shape[0]
         B = np.zeros((n, 3), dtype=np.float64)
@@ -579,7 +657,9 @@ class GridFieldModel:
 
     # Field-magnitude-driven step/time helpers — identical to DipoleBar (v1).
     def calculate_max_step_length(
-        self, simulation_atoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Set the adaptive max step length for the atoms from the local field."""
         B = simulation_atoms.magnetic_field_strength[atom_id]
@@ -595,7 +675,11 @@ class GridFieldModel:
 
         return
 
-    def calculate_mean_free_path(self, mean_excitation_time, atom_velocity):
+    def calculate_mean_free_path(
+        self,
+        mean_excitation_time: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Approximate mean free path between excitation events, in m."""
         mean_free_path = mean_excitation_time * math.sqrt(
             atom_velocity[0] ** 2
@@ -605,7 +689,11 @@ class GridFieldModel:
 
         return mean_free_path
 
-    def calculate_max_time_step(self, max_step_length, atom_velocity):
+    def calculate_max_time_step(
+        self,
+        max_step_length: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Largest time step keeping the atom within max_step_length, in s."""
         max_time_step = max_step_length / (
             math.sqrt(
@@ -673,7 +761,9 @@ class EllipticalMagneticField:
         self.theta = theta / 180.0 * math.pi
 
     def calculate_magnetic_field(
-        self, simulation_atoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Update the atoms' field vectors using the elliptical model.
 
@@ -690,7 +780,10 @@ class EllipticalMagneticField:
             atom_id,
         )
 
-    def field_at_positions(self, positions: np.ndarray) -> np.ndarray:
+    def field_at_positions(
+        self,
+        positions: F64Array,
+    ) -> tuple[F64Array, F64Array]:
         """Compute the magnetic field (and its norm) at arbitrary positions.
 
         Uses the same formulas as the kernel.
@@ -733,7 +826,9 @@ class EllipticalMagneticField:
 
     # Keep the remaining API identical to IdealQuadrupoleField
     def calculate_max_step_length(
-        self, simulation_atoms, atom_id: np.ndarray
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
     ) -> None:
         """Set the adaptive max step length for the atoms from the local field."""
         B = simulation_atoms.magnetic_field_strength[atom_id]
@@ -748,13 +843,21 @@ class EllipticalMagneticField:
 
         return
 
-    def calculate_mean_free_path(self, mean_excitation_time, atom_velocity):
+    def calculate_mean_free_path(
+        self,
+        mean_excitation_time: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Approximate mean free path between excitation events, in m."""
         return mean_excitation_time * math.sqrt(
             atom_velocity[0] ** 2 + atom_velocity[1] ** 2
         )
 
-    def calculate_max_time_step(self, max_step_length, atom_velocity):
+    def calculate_max_time_step(
+        self,
+        max_step_length: float,
+        atom_velocity: F64Array,
+    ) -> float:
         """Largest time step keeping the atom within max_step_length, in s."""
         return max_step_length / (
             math.sqrt(atom_velocity[0] ** 2 + atom_velocity[1] ** 2) + 1e-12
@@ -766,22 +869,22 @@ def calculate_zeeman_field(
     B_0: float,
     slower_length: float,
     simulation_atoms: ECSAtoms,
-    atom_ids: np.ndarray,
+    atom_id: int,
     B_bias: float,
 ) -> None:
     """Compute the Zeeman magnetic field strength for selected atoms."""
-    y = simulation_atoms.positions[atom_ids, 1]
+    y = simulation_atoms.positions[atom_id, 1]
     field_strength = np.where(
         y < slower_length, B_0 * np.sqrt(1.0 - y / slower_length) + B_bias, 0.0
     )
-    simulation_atoms.magnetic_field_strength[atom_ids] = field_strength
-    simulation_atoms.magnetic_field_vectors[atom_ids, 1] = field_strength
+    simulation_atoms.magnetic_field_strength[atom_id] = field_strength
+    simulation_atoms.magnetic_field_vectors[atom_id, 1] = field_strength
 
 
 @njit
 def calculate_zeeman_max_step_length(
     simulation_atoms: ECSAtoms,
-    atom_ids: np.ndarray,
+    atom_id: int,
     slower_length: float,
     delta_B: float,
     delta_B_min: float,
@@ -804,8 +907,8 @@ def calculate_zeeman_max_step_length(
     ----------
     simulation_atoms : ECSAtoms
         The simulation atoms object.
-    atom_ids : np.ndarray
-        Array of atom indices for which to calculate the maximum step length.
+    atom_id : int
+        Index of the atom whose maximum step length is set.
     slower_length : float
         The total length of the slower (or characteristic length scale).
     delta_B : float
@@ -814,7 +917,7 @@ def calculate_zeeman_max_step_length(
         Lower clamp on the resulting step length.
     """
     # Get the y-positions of the specified atoms
-    y = simulation_atoms.positions[atom_ids, 1]
+    y = simulation_atoms.positions[atom_id, 1]
 
     # Calculate the maximum step size in y such that the magnetic field changes by 0.1%
     delta_y_max = 2 * delta_B * slower_length * (1.0 - y / slower_length)
@@ -824,7 +927,7 @@ def calculate_zeeman_max_step_length(
         delta_y_max = delta_B_min
 
     # Set the calculated maximum step sizes for these atoms
-    simulation_atoms.max_step_lengths[atom_ids] = delta_y_max
+    simulation_atoms.max_step_lengths[atom_id] = delta_y_max
     return
 
 
@@ -838,7 +941,10 @@ def calculate_zeeman_mean_free_path(
 
 @njit
 def calculate_ideal_quadrupole_field(
-    gradient: float, offset, simulation_atoms: ECSAtoms, atom_id: np.ndarray
+    gradient: float,
+    offset: F64Array,
+    simulation_atoms: ECSAtoms,
+    atom_id: int,
 ) -> None:
     """Compute the ideal quadrupole magnetic field for selected atoms."""
     x = simulation_atoms.positions[atom_id, 0] - offset[0]
@@ -857,13 +963,13 @@ def calculate_ideal_quadrupole_field(
 
 @njit
 def calculate_bar_dipole_field(
-    n_dipoles,
-    positions,
-    dipole_moment_vectors,
-    mu0_over_4pi,
+    n_dipoles: int,
+    positions: F64Array,
+    dipole_moment_vectors: F64Array,
+    mu0_over_4pi: float,
     atoms: ECSAtoms,
-    atom_id,
-):
+    atom_id: int,
+) -> None:
     """Superpose the field of all bar dipoles at one atom, written in place."""
     rx, ry, rz = atoms.positions[atom_id]
 
@@ -913,16 +1019,16 @@ _CUBOID_EPS = 1e-30
 
 @njit
 def _cuboid_field_one_point(
-    n_bars,
-    positions,
-    half_extents,
-    mag_axis,
-    mag_signed,
-    mu0_over_4pi,
-    rx,
-    ry,
-    rz,
-):
+    n_bars: int,
+    positions: F64Array,
+    half_extents: F64Array,
+    mag_axis: I32Array,
+    mag_signed: F64Array,
+    mu0_over_4pi: float,
+    rx: float,
+    ry: float,
+    rz: float,
+) -> tuple[float, float, float]:
     """Exact B (Tesla) at one point from all bars (surface-charge closed form)."""
     Bx = 0.0
     By = 0.0
@@ -987,15 +1093,15 @@ def _cuboid_field_one_point(
 
 @njit
 def calculate_cuboid_bar_field(
-    n_bars,
-    positions,
-    half_extents,
-    mag_axis,
-    mag_signed,
-    mu0_over_4pi,
+    n_bars: int,
+    positions: F64Array,
+    half_extents: F64Array,
+    mag_axis: I32Array,
+    mag_signed: F64Array,
+    mu0_over_4pi: float,
     atoms: ECSAtoms,
-    atom_id,
-):
+    atom_id: int,
+) -> None:
     """Write the exact cuboid-bar field (Tesla) into one atom, in place."""
     rx, ry, rz = atoms.positions[atom_id]
     Bx, By, Bz = _cuboid_field_one_point(
@@ -1018,7 +1124,15 @@ def calculate_cuboid_bar_field(
 
 
 @njit
-def _trilinear(A, i, j, k, tx, ty, tz):
+def _trilinear(
+    A: F64Array,
+    i: int,
+    j: int,
+    k: int,
+    tx: float,
+    ty: float,
+    tz: float,
+) -> float:
     """Blend the 8 corners of cell (i,j,k) with fractional weights tx,ty,tz."""
     c00 = A[i, j, k] * (1.0 - tx) + A[i + 1, j, k] * tx
     c10 = A[i, j + 1, k] * (1.0 - tx) + A[i + 1, j + 1, k] * tx
@@ -1031,31 +1145,31 @@ def _trilinear(A, i, j, k, tx, ty, tz):
 
 @njit
 def _grid_field_one_point(
-    x_axis,
-    y_axis,
-    z_axis,
-    Bx,
-    By,
-    Bz,
-    x0,
-    dx,
-    nx,
-    y0,
-    dy,
-    ny,
-    z0,
-    dz,
-    nz,
-    n_bars,
-    bar_positions,
-    bar_half_extents,
-    bar_mag_axis,
-    bar_mag_signed,
-    mu0_over_4pi,
-    rx,
-    ry,
-    rz,
-):
+    x_axis: F64Array,
+    y_axis: F64Array,
+    z_axis: F64Array,
+    Bx: F64Array,
+    By: F64Array,
+    Bz: F64Array,
+    x0: float,
+    dx: float,
+    nx: int,
+    y0: float,
+    dy: float,
+    ny: int,
+    z0: float,
+    dz: float,
+    nz: int,
+    n_bars: int,
+    bar_positions: F64Array,
+    bar_half_extents: F64Array,
+    bar_mag_axis: I32Array,
+    bar_mag_signed: F64Array,
+    mu0_over_4pi: float,
+    rx: float,
+    ry: float,
+    rz: float,
+) -> tuple[float, float, float]:
     """Trilinear B inside the grid; exact analytic cuboid fallback outside (D-02)."""
     inside = (
         rx >= x_axis[0]
@@ -1103,30 +1217,30 @@ def _grid_field_one_point(
 
 @njit
 def calculate_grid_field(
-    x_axis,
-    y_axis,
-    z_axis,
-    Bx,
-    By,
-    Bz,
-    x0,
-    dx,
-    nx,
-    y0,
-    dy,
-    ny,
-    z0,
-    dz,
-    nz,
-    n_bars,
-    bar_positions,
-    bar_half_extents,
-    bar_mag_axis,
-    bar_mag_signed,
-    mu0_over_4pi,
+    x_axis: F64Array,
+    y_axis: F64Array,
+    z_axis: F64Array,
+    Bx: F64Array,
+    By: F64Array,
+    Bz: F64Array,
+    x0: float,
+    dx: float,
+    nx: int,
+    y0: float,
+    dy: float,
+    ny: int,
+    z0: float,
+    dz: float,
+    nz: int,
+    n_bars: int,
+    bar_positions: F64Array,
+    bar_half_extents: F64Array,
+    bar_mag_axis: I32Array,
+    bar_mag_signed: F64Array,
+    mu0_over_4pi: float,
     atoms: ECSAtoms,
-    atom_id,
-):
+    atom_id: int,
+) -> None:
     """Write the interpolated (or fallback) field (Tesla) into one atom, in place."""
     rx, ry, rz = atoms.positions[atom_id]
     bx, by, bz = _grid_field_one_point(
@@ -1165,7 +1279,7 @@ def calculate_grid_field(
 
 # HELPER: rotation matrix for theta
 @njit(cache=True)
-def _rot2(theta):
+def _rot2(theta: float) -> F64Array:
     c = math.cos(theta)
     s = math.sin(theta)
     R = np.empty((2, 2), dtype=np.float64)
@@ -1188,10 +1302,10 @@ def calculate_elliptical_field(
     g_x: float,
     g_y: float,
     g_z: float,
-    offset: np.ndarray,
+    offset: F64Array,
     theta: float,
-    simulation_atoms,
-    atom_id,
+    simulation_atoms: ECSAtoms,
+    atom_id: int,
 ) -> None:
     """Compute the elliptical (tilted) quadrupole field for one atom, in place.
 

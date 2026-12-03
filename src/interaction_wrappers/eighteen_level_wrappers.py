@@ -8,7 +8,9 @@ import scipy.constants as scc
 import numpy as np
 
 @njit(cache = True)
-def calculate_transition_strength(GS,ES,pol,B):
+def calculate_transition_strength(
+    GS: int, ES: int, pol: int, B: float
+) -> float:
     trans_strength= 0 
 
     # SIGMIN
@@ -663,10 +665,8 @@ def calculate_transition_strength(GS,ES,pol,B):
             elif B<-0.1:
                 trans_strength=0.0
 
-    if trans_strength>=0:
-        return trans_strength
-    elif trans_strength<0:
-        return 0
+    # clip negative fit values; one float return path (no Optional)
+    return trans_strength if trans_strength >= 0 else 0.0
     
 
 
@@ -676,7 +676,9 @@ def calculate_transition_strength(GS,ES,pol,B):
 
 
 @njit(cache = True)
-def calculate_transition_frequency_shift(GS,ES,pol,B):
+def calculate_transition_frequency_shift(
+    GS: int, ES: int, pol: int, B: float
+) -> float:
     frequency_shift=0.0
     eps = 1e-16
 

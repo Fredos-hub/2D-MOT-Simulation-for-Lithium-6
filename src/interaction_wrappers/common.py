@@ -9,14 +9,16 @@ import math
 
 from numba import njit
 
+from util.simulation_typing import F64Array
+
 
 @njit
 def _calculate_excitation_rate(
-    saturation_parameters,
-    total_saturation_parameter,
-    natural_linewidth,
-    excitation_rates,
-):
+    saturation_parameters: F64Array,
+    total_saturation_parameter: float,
+    natural_linewidth: float,
+    excitation_rates: F64Array,
+) -> None:
     n_lasers = excitation_rates.shape[0]
     n_excited = excitation_rates.shape[1]
     for j in range(n_lasers):
@@ -36,8 +38,8 @@ def _calculate_saturation_parameter(
     detuning: float,  # in rad/s
     transition_strength: float,  # |CG|^2 (dimensionless)
     laser_intensity: float,  # in W/m^2 (after Gaussian profile)
-    natural_linewidth: float,
-):  # in rad/s
+    natural_linewidth: float,  # in rad/s
+) -> float:
     if transition_strength == 0.0:  # forbidden line; the formula gives exactly 0
         return 0.0
 

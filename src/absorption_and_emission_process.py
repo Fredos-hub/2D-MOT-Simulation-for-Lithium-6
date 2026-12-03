@@ -9,6 +9,9 @@ from numba import get_num_threads, get_thread_id, njit, prange
 from util.simulation_typing import (
     ECSAtoms,
     ECSLasers,
+    F64Array,
+    I32Array,
+    I64Array,
     LightAtomInteraction,
     MagneticField,
 )
@@ -20,7 +23,13 @@ MIN_INTENSITY = 1e-6  # W/m²
 
 
 @njit(inline="always")
-def _advance_with_gravity(positions, velocities, atom_id, vel, dt):
+def _advance_with_gravity(
+    positions: F64Array,
+    velocities: F64Array,
+    atom_id: int,
+    vel: F64Array,
+    dt: float,
+) -> None:
     """Translate one atom by vel·dt and apply the gravity kick to v_y."""
     positions[atom_id, 0] += vel[0] * dt
     positions[atom_id, 1] += vel[1] * dt
@@ -29,7 +38,13 @@ def _advance_with_gravity(positions, velocities, atom_id, vel, dt):
 
 
 @njit(inline="always")
-def _next_step_length(prev_len, db, last_ds, step_cap, step_max):
+def _next_step_length(
+    prev_len: float,
+    db: float,
+    last_ds: float,
+    step_cap: float,
+    step_max: float,
+) -> float:
     """Field-change controller: next sub-step length so that the field VECTOR changes by ~step_cap (T).
 
     db = |dB| over the last sub-step of length last_ds (m). Growth <= x2, result in [1 um, step_max].
@@ -40,15 +55,15 @@ def _next_step_length(prev_len, db, last_ds, step_cap, step_max):
 
 @njit(parallel=True)
 def absorption_and_emission_default_timestep(
-    atom_ids: np.ndarray,
+    atom_ids: I32Array,
     simulation_atoms: ECSAtoms,
     lasers: ECSLasers,
     simulation_interaction: LightAtomInteraction,
     magnetic_field: MagneticField,
-    excitation_counter: np.ndarray,
+    excitation_counter: I64Array,
     default_timestep: float,
-    excitation_hist: np.ndarray = None,
-    substep_counter: np.ndarray = None,
+    excitation_hist: I64Array | None = None,
+    substep_counter: I64Array | None = None,
     step_cap: float = 0.0,
     step_max: float = 1e-4,
 ) -> None:
@@ -441,9 +456,9 @@ def absorption_and_emission_default_timestep(
 
 @njit
 def beam_intensity_at_position(
-    atom_position: np.ndarray,
-    laser_origin: np.ndarray,
-    laser_direction: np.ndarray,
+    atom_position: F64Array,
+    laser_origin: F64Array,
+    laser_direction: F64Array,
     beam_waist: float,
     beam_wavelength: float,
     initial_intensity: float,
@@ -479,7 +494,10 @@ def beam_intensity_at_position(
 
 
 @njit
-def determine_exciting_laser_flat(excitation_rates, total_excitation_rate):
+def determine_exciting_laser_flat(
+    excitation_rates: F64Array,
+    total_excitation_rate: float,
+) -> tuple[int, int, int]:
     """Sample which (laser, excited_state, polarization) excites an atom.
 
     Draws from the flattened excitation-rate array proportional to rate;
@@ -507,7 +525,7 @@ def determine_exciting_laser_flat(excitation_rates, total_excitation_rate):
 
 @njit
 def determine_deexcitation_transition(
-    branching_probs: np.ndarray,
+    branching_probs: F64Array,
 ) -> tuple[int, int]:
     """Determine the spontaneous decay transition based on branching probabilities.
 
@@ -543,8 +561,9 @@ def determine_deexcitation_transition(
 
 @njit(inline="always")
 def calculate_handedness_to_polarization(
-    angle_laser_magnetic_field: float, handedness: int
-):
+    angle_laser_magnetic_field: float,
+    handedness: int,
+) -> tuple[float, float, float]:
     """Squared dipole matrix elements (sigma-, pi, sigma+) for a probe beam.
 
     Depends on the beam handedness and the angle theta between propagation

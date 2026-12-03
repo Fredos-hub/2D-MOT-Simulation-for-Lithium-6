@@ -7,6 +7,8 @@ import scipy.constants as scc
 from numba import float64, int32
 from numba.experimental import jitclass
 
+from util.simulation_typing import F64Array
+
 # Define the ECS-like LaserComponent class
 laser_component_spec = [
     ("n_lasers", int32),
@@ -16,7 +18,7 @@ laser_component_spec = [
     ("beam_powers", float64[:]),
     ("beam_frequencies", float64[:]),
     ("detunings", float64[:]),
-    ("handedness", int32[:]),  # +1 for right handed and -1 for left handed
+    ("handedness", int32[:]),  # +1 helicity +1, -1 helicity -1, 0 linear
     ("wave_vectors", float64[:, :]),  # Array of shape (n, 3)
     ("beam_wavelengths", float64[:]),
     ("initial_intensities", float64[:]),
@@ -59,7 +61,7 @@ class LaserComponent:
         Per-beam refractive indices (default 1).
     """
 
-    def __init__(self, n_lasers):
+    def __init__(self, n_lasers: int) -> None:
         # Initialize arrays to store laser properties for n lasers
         self.n_lasers = n_lasers
         self.beam_waists = np.zeros(n_lasers, dtype=np.float64)
@@ -76,15 +78,15 @@ class LaserComponent:
 
     def add_laser(
         self,
-        index,
-        waist,
-        origin,
-        direction,
-        beam_power,
-        beam_frequency,
-        detuning,
-        handedness,
-    ):
+        index: int,
+        waist: float,
+        origin: F64Array,
+        direction: F64Array,
+        beam_power: float,
+        beam_frequency: float,
+        detuning: float,
+        handedness: int,
+    ) -> None:
         """Add or update a laser at a specific index in the component."""
         self.beam_waists[index] = waist
         self.origins[index, :] = origin

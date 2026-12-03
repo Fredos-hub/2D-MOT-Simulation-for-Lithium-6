@@ -23,6 +23,7 @@ import numpy as np
 from numba import njit
 
 import src.diagonalizer_setup as ds
+from util.simulation_typing import F64Array
 
 H_PLANCK = ds.H_PLANCK
 
@@ -54,7 +55,7 @@ _LINE_CENTER = float(
 
 
 @njit
-def _nearest_node(B):
+def _nearest_node(B: float) -> int:
     """Nearest node on the (non-uniform) order-map grid for the diabatic reorder.
 
     The grid is log-dense below ~1 G (2e-4 T), where the excited-state HFS and
@@ -82,7 +83,7 @@ def _nearest_node(B):
 
 
 @njit
-def _bracket(b_axis, b):
+def _bracket(b_axis: F64Array, b: float) -> tuple[int, int, float]:
     """Bracketing (lo, hi, frac) for linear interp of a sorted ``b_axis`` at |B|.
 
     ``b_axis`` is strictly increasing but NOT necessarily uniform (the table is
@@ -111,7 +112,7 @@ def _bracket(b_axis, b):
 
 
 @njit
-def _summe(pol, vg, ve):
+def _summe(pol: int, vg: F64Array, ve: F64Array) -> float:
     """Coupling contraction sum_a sum_b coupling[pol, a, b] * ve[a] * vg[b]."""
     s = 0.0
     for a in range(ve.shape[0]):
@@ -123,7 +124,7 @@ def _summe(pol, vg, ve):
 
 
 @njit
-def shift(gs, es, B):
+def shift(gs: int, es: int, B: float) -> float:
     """Field-induced transition-frequency shift in Hz (added to f0).
 
     Diagonalizes H(|B|) = H_hfs + |B|*H_Zeeman for both manifolds, applies the
@@ -139,7 +140,7 @@ def shift(gs, es, B):
 
 
 @njit
-def strength(pol, gs, es, B):
+def strength(pol: int, gs: int, es: int, B: float) -> float:
     """Normalized |CG|^2 transition strength (cycling GS5->ES11 sigma+ == 0.25).
 
     Uses the reordered eigenvectors of H(|B|) and the frozen coupling tensor;

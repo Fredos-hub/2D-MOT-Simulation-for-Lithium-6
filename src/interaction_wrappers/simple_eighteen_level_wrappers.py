@@ -13,7 +13,7 @@ def _calculate_transition_frequency_shift(
     ground_gf: float,
     excited_gf: float,
     excited_b0: float,
-):
+) -> float:
 
     E_excited = excited_gf * mu_B * excited_mf * magnetic_field_strength
     E_ground = ground_gf * mu_B * ground_mf * magnetic_field_strength
@@ -27,8 +27,8 @@ def _calculate_transition_frequency_shift(
     # each transition matches the diagonalizer at B=0.
     if ground_gf > 0:  # F = 3/2 ground manifold
         return zeeman - 76.75e6 + excited_b0
-    elif ground_gf < 0:  # F = 1/2 ground manifold
-        return zeeman + 151.4552e6 + excited_b0
+    # F = 1/2 ground manifold (gF < 0; no Li-6 ground level has gF = 0)
+    return zeeman + 151.4552e6 + excited_b0
 
 
 # _calculate_excitation_rate and _calculate_saturation_parameter live in

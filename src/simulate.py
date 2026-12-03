@@ -1,5 +1,7 @@
 """Simulation: step loop, atom activation, boundary checks, and lifecycle."""
 
+from collections.abc import Callable
+
 import numpy as np
 from numba import get_num_threads, njit
 
@@ -10,6 +12,9 @@ from src.modulation import laser_factors
 from util.simulation_typing import (
     ECSAtoms,
     ECSLasers,
+    F64Array,
+    I32Array,
+    I64Array,
     LightAtomInteraction,
     MagneticField,
 )
@@ -31,16 +36,16 @@ class Simulation:
         max_step_number: int,
         step_resolution: int,
         simulated_time: float,
-        boundaries: np.ndarray,
+        boundaries: F64Array,
         default_timestep: float = 1e-5,
         voxel_size: float = 1e-5,
-        laser_t_on: np.ndarray = None,
-        laser_t_off: np.ndarray = None,
-        modulations: list = None,
-        laser_modulation: np.ndarray = None,
+        laser_t_on: F64Array | None = None,
+        laser_t_off: F64Array | None = None,
+        modulations: list[dict] | None = None,
+        laser_modulation: I64Array | None = None,
         step_cap: float = 2e-5,
         step_max: float = 5e-5,
-    ):
+    ) -> None:
 
         # setup objects
         self.lasers = lasers
@@ -111,7 +116,7 @@ class Simulation:
         """Total inner substeps executed so far (summed over threads)."""
         return int(self.substep_counter.sum())
 
-    def warmup(self, stop_callback=None):
+    def warmup(self, stop_callback: Callable[[], bool] | None = None) -> None:
         """Run two throwaway steps to trigger Numba JIT compilation.
 
         Parameters
@@ -125,7 +130,7 @@ class Simulation:
                 raise Exception("Canceled during warmup.")
             self.simulation_atoms.magnetic_field_strength[0] = 0.1
             absorption_and_emission_default_timestep(
-                atom_ids=np.array([0], dtype=np.int64),
+                atom_ids=np.array([0], dtype=np.int32),
                 simulation_atoms=self.simulation_atoms,
                 simulation_interaction=self.simulation_interaction,
                 magnetic_field=self.magnetic_field,
@@ -139,10 +144,14 @@ class Simulation:
             )
         print("Warmup step completed.")
 
-    def step(self, i):
+    def step(
+        self,
+        i: int,
+    ) -> tuple[bool, ECSAtoms, I64Array, I32Array, I64Array]:
         """Process a single simulation step.
 
-        Returns a consistent tuple: (cont: bool, current_atom_states, excitation_counter, alive_ids)
+        Returns (cont, simulation_atoms, excitation_counter, alive_ids,
+        excitation_hist); cont is False once the run has ended.
         """
         # 0) Activate inactive atoms whose overshoot means they should start now
         # status: -1 = inactive (not yet "born"), 0 = dead, 1 = alive
@@ -254,13 +263,13 @@ class Simulation:
             self.excitation_hist,
         )
 
-    def finalize(self):
+    def finalize(self) -> None:
         """Finalize the run; currently a no-op."""
         return
 
 
 @njit
-def check_if_alive(atom_ids, statuses):
+def check_if_alive(atom_ids: I32Array, statuses: I32Array) -> I32Array:
     """Return only the atom_ids whose status is 1 (alive)."""
     alive_mask = statuses[atom_ids] == 1
     return atom_ids[alive_mask]
