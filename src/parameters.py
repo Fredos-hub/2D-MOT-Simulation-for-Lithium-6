@@ -139,6 +139,8 @@ class Parameters:
 
         # simulation fields
         self.default_time_step: np.float64 | None = None
+        self.substep_field_cap: float | None = None
+        self.substep_max_length: float | None = None
         self.step_resolution: int | None = None
         self.simulated_time: float | None = None
         self.max_step_number: int | None = None
@@ -253,6 +255,11 @@ class Parameters:
     def _parse_simulation(self) -> None:
         sim = self.parameters["Simulation"]
         self.default_time_step = np.float64(sim["default_time_step"] * 1e-6)
+        # field-change sub-step control: cap in G (0 = |B| tiers), max length in um
+        self.substep_field_cap = float(sim.get("substep_field_cap", 0.2) * 1e-4)
+        self.substep_max_length = float(
+            sim.get("substep_max_length", 50.0) * 1e-6
+        )
         self.step_resolution = int(sim["step_resolution"])
         self.simulated_time = float(sim["simulated_time"] * 1e-3)
         self.max_step_number = round(
@@ -511,6 +518,8 @@ class Parameters:
                 laser_t_off=np.array(
                     [l["t_off"] for l in self.lasers], dtype=np.float64
                 ),
+                step_cap=self.substep_field_cap,
+                step_max=self.substep_max_length,
             )
         except Exception as exc:
             msg = f"Failed to construct Simulation: {exc}"
