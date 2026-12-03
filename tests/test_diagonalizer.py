@@ -222,15 +222,14 @@ def test_kernel_smoke():
                         pol, gs, es, B
                     )
                     branch = model.calculate_branching_ratio(pol, gs, es, B)
-                    sat = model.calculate_saturation_parameter(
-                        pol, B, gs, es,
-                        0.05,                       # laser_intensity
-                        2 * np.pi * 5.8724e6,       # natural_linewidth
-                        25.4,                       # saturation_intensity
+                    sat = model.saturation_from_strength(
+                        model.calculate_transition_strength(pol, gs, es, B),
                         446.799677e12,              # effective_transition_freq
                         0.0,                        # doppler_shift
                         446.799677e12,              # laser_beam_frequency
                         0.0,                        # detuning
+                        0.05,                       # laser_intensity
+                        2 * np.pi * 5.8724e6,       # natural_linewidth
                     )
                     assert np.isfinite(shift)
                     assert np.isfinite(branch) and branch >= 0.0

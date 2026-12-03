@@ -114,57 +114,28 @@ class Lithium6LevelInteraction:
             excitation_rates=excitation_rates,
         )
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: float,
-        excited_state: float,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift,
-        laser_beam_frequency: float,
-        detuning: float,
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
     ):
-        """Saturation parameter for one (laser, ground, excited, pol) tuple.
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return self.branch_table[excited_state][ground_state][polarization]
 
-        Looks up the transition strength for the model, then delegates to the
-        shared saturation-parameter kernel in interaction_wrappers/common.py.
+    def saturation_from_strength(
+        self, transition_strength, effective_transition_frequency,
+        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
+        natural_linewidth,
+    ):
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
 
-        Parameters
-        ----------
-        polarization : int
-            0 (sigma-), 1 (pi), 2 (sigma+), lab frame.
-        magnetic_field_strength : float
-            Local field magnitude in T.
-        ground_state, excited_state : int
-            State indices.
-        laser_intensity : float
-            Local laser intensity in W/m^2.
-        natural_linewidth : float
-            Natural linewidth in rad/s.
-        saturation_intensity : float
-            Saturation intensity in W/m^2.
-        effective_transition_frequency : float
-            Transition frequency including the Zeeman shift, in Hz.
-        doppler_shift : float
-            Doppler shift in Hz.
-        laser_beam_frequency : float
-            Laser frequency in Hz.
-        detuning : float
-            Fixed laser detuning in rad/s.
-
-        Returns
-        -------
-        float
-            Saturation parameter for the transition.
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
         """
-        transition_strength = self.branch_table[excited_state][ground_state][
-            polarization
-        ]
-        saturation_parameter = common._calculate_saturation_parameter(
+        return common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
             doppler_shift=doppler_shift,
             laser_beam_frequency=laser_beam_frequency,
@@ -173,8 +144,6 @@ class Lithium6LevelInteraction:
             laser_intensity=laser_intensity,
             natural_linewidth=natural_linewidth,
         )
-
-        return saturation_parameter
 
     def calculate_transition_frequency_shift(
         self,
@@ -325,61 +294,33 @@ class Lithium18LevelInteraction:
             excitation_rates=excitation_rates,
         )
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: float,
-        excited_state: float,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift,
-        laser_beam_frequency: float,
-        detuning: float,
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
     ):
-        """Saturation parameter for one (laser, ground, excited, pol) tuple.
-
-        Looks up the transition strength for the model, then delegates to the
-        shared saturation-parameter kernel in interaction_wrappers/common.py.
-
-        Parameters
-        ----------
-        polarization : int
-            0 (sigma-), 1 (pi), 2 (sigma+), lab frame.
-        magnetic_field_strength : float
-            Local field magnitude in T.
-        ground_state, excited_state : int
-            State indices.
-        laser_intensity : float
-            Local laser intensity in W/m^2.
-        natural_linewidth : float
-            Natural linewidth in rad/s.
-        saturation_intensity : float
-            Saturation intensity in W/m^2.
-        effective_transition_frequency : float
-            Transition frequency including the Zeeman shift, in Hz.
-        doppler_shift : float
-            Doppler shift in Hz.
-        laser_beam_frequency : float
-            Laser frequency in Hz.
-        detuning : float
-            Fixed laser detuning in rad/s.
-
-        Returns
-        -------
-        float
-            Saturation parameter for the transition.
-        """
-        transition_strength = elw.calculate_transition_strength(
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return elw.calculate_transition_strength(
             GS=ground_state,
             ES=excited_state,
             pol=polarization,
             B=magnetic_field_strength,
         )
 
-        saturation_parameter = common._calculate_saturation_parameter(
+    def saturation_from_strength(
+        self, transition_strength, effective_transition_frequency,
+        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
+        natural_linewidth,
+    ):
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
+        return common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
             doppler_shift=doppler_shift,
             laser_beam_frequency=laser_beam_frequency,
@@ -388,8 +329,6 @@ class Lithium18LevelInteraction:
             laser_intensity=laser_intensity,
             natural_linewidth=natural_linewidth,
         )
-
-        return saturation_parameter
 
     def calculate_branching_ratio(
         self,
@@ -476,24 +415,29 @@ class Lithium6DiagonalizerInteraction:
             excitation_rates=excitation_rates,
         )
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: float,
-        excited_state: float,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift,
-        laser_beam_frequency: float,
-        detuning: float,
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
     ):
-        """Diagonalize for the transition strength, then delegate to common."""
-        transition_strength = diw.strength(
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return diw.strength(
             polarization, ground_state, excited_state, magnetic_field_strength
         )
+
+    def saturation_from_strength(
+        self, transition_strength, effective_transition_frequency,
+        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
+        natural_linewidth,
+    ):
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
         return common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
             doppler_shift=doppler_shift,
@@ -579,27 +523,32 @@ class Lithium6DiagonalizerTableInteraction:
             excitation_rates=excitation_rates,
         )
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: float,
-        excited_state: float,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift,
-        laser_beam_frequency: float,
-        detuning: float,
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
     ):
-        """Interpolate the transition strength, then delegate to common."""
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
         lo, hi, f = diw._bracket(self.b_axis, magnetic_field_strength)
         s = self.strength_table
-        transition_strength = (
+        return (
             s[lo, ground_state, excited_state, polarization] * (1.0 - f)
             + s[hi, ground_state, excited_state, polarization] * f
         )
+
+    def saturation_from_strength(
+        self, transition_strength, effective_transition_frequency,
+        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
+        natural_linewidth,
+    ):
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
         return common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
             doppler_shift=doppler_shift,
@@ -690,74 +639,42 @@ class Lithium4LevelInteraction:
         )
         return
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: float,
-        excited_state: float,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift,
-        laser_beam_frequency: float,
-        detuning: float,
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
     ):
-        """Saturation parameter for one (laser, ground, excited, pol) tuple.
-
-        Looks up the transition strength for the model, then delegates to the
-        shared saturation-parameter kernel in interaction_wrappers/common.py.
-
-        Parameters
-        ----------
-        polarization : int
-            0 (sigma-), 1 (pi), 2 (sigma+), lab frame.
-        magnetic_field_strength : float
-            Local field magnitude in T.
-        ground_state, excited_state : int
-            State indices.
-        laser_intensity : float
-            Local laser intensity in W/m^2.
-        natural_linewidth : float
-            Natural linewidth in rad/s.
-        saturation_intensity : float
-            Saturation intensity in W/m^2.
-        effective_transition_frequency : float
-            Transition frequency including the Zeeman shift, in Hz.
-        doppler_shift : float
-            Doppler shift in Hz.
-        laser_beam_frequency : float
-            Laser frequency in Hz.
-        detuning : float
-            Fixed laser detuning in rad/s.
-
-        Returns
-        -------
-        float
-            Saturation parameter for the transition.
-        """
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
         allowed = flw._is_transition_allowed(
             polarization=polarization,
             ground_state=ground_state,
             excited_state=excited_state,
             allowed_transitions=self.allowed_transitions,
         )
-        if allowed:
-            transition_strength = 1.0
-            saturation_parameter = common._calculate_saturation_parameter(
-                effective_transition_frequency=effective_transition_frequency,
-                doppler_shift=doppler_shift,
-                laser_beam_frequency=laser_beam_frequency,
-                detuning=detuning,
-                transition_strength=transition_strength,
-                laser_intensity=laser_intensity,
-                natural_linewidth=natural_linewidth,
-            )
-        else:
-            saturation_parameter = 0.0
+        return 1.0 if allowed else 0.0
 
-        return saturation_parameter
+    def saturation_from_strength(
+        self, transition_strength, effective_transition_frequency,
+        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
+        natural_linewidth,
+    ):
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
+        return common._calculate_saturation_parameter(
+            effective_transition_frequency=effective_transition_frequency,
+            doppler_shift=doppler_shift,
+            laser_beam_frequency=laser_beam_frequency,
+            detuning=detuning,
+            transition_strength=transition_strength,
+            laser_intensity=laser_intensity,
+            natural_linewidth=natural_linewidth,
+        )
 
     def calculate_branching_ratio(
         self,
@@ -970,58 +887,30 @@ class SimpleEighteenLevelInteraction:
             excitation_rates=excitation_rates,
         )
 
-    def calculate_saturation_parameter(
-        self,
-        polarization: int,
-        magnetic_field_strength: float,
-        ground_state: float,
-        excited_state: float,
-        laser_intensity: float,
-        natural_linewidth: float,
-        saturation_intensity: float,
-        effective_transition_frequency: float,
-        doppler_shift,
-        laser_beam_frequency: float,
-        detuning: float,
+    def calculate_transition_strength(
+        self, polarization, ground_state, excited_state,
+        magnetic_field_strength,
     ):
-        """Saturation parameter for one (laser, ground, excited, pol) tuple.
-
-        Looks up the transition strength for the model, then delegates to the
-        shared saturation-parameter kernel in interaction_wrappers/common.py.
-
-        Parameters
-        ----------
-        polarization : int
-            0 (sigma-), 1 (pi), 2 (sigma+), lab frame.
-        magnetic_field_strength : float
-            Local field magnitude in T.
-        ground_state, excited_state : int
-            State indices.
-        laser_intensity : float
-            Local laser intensity in W/m^2.
-        natural_linewidth : float
-            Natural linewidth in rad/s.
-        saturation_intensity : float
-            Saturation intensity in W/m^2.
-        effective_transition_frequency : float
-            Transition frequency including the Zeeman shift, in Hz.
-        doppler_shift : float
-            Doppler shift in Hz.
-        laser_beam_frequency : float
-            Laser frequency in Hz.
-        detuning : float
-            Fixed laser detuning in rad/s.
-
-        Returns
-        -------
-        float
-            Saturation parameter for the transition.
-        """
-        transition_strength = self.transition_strength_table[
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return self.transition_strength_table[
             ground_state, excited_state, polarization
         ]
 
-        saturation_parameter = common._calculate_saturation_parameter(
+    def saturation_from_strength(
+        self, transition_strength, effective_transition_frequency,
+        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
+        natural_linewidth,
+    ):
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
+        return common._calculate_saturation_parameter(
             effective_transition_frequency=effective_transition_frequency,
             doppler_shift=doppler_shift,
             laser_beam_frequency=laser_beam_frequency,
@@ -1030,8 +919,6 @@ class SimpleEighteenLevelInteraction:
             laser_intensity=laser_intensity,
             natural_linewidth=natural_linewidth,
         )
-
-        return saturation_parameter
 
     def calculate_branching_ratio(
         self,
