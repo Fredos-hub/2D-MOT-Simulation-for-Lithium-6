@@ -21,7 +21,6 @@ from src.interaction_wrappers import eighteen_level_wrappers as elw
 # --- Li-6 D2 line constants (only the linewidth enters the rate formula) ---
 NATURAL_LINEWIDTH = 2 * math.pi * 5.8724e6      # rad/s
 TRANSITION_FREQUENCY = 446.799677e12            # Hz
-SATURATION_INTENSITY = 25.4                     # W/m^2 (API parity; unused in formula)
 
 # --- Test conditions ---
 GROUND_STATE = 4
@@ -37,24 +36,26 @@ EXPECTED_RATIO = np.array([1.0, 2.0 / 3.0, 1.0 / 3.0])      # sigma-, pi, sigma+
 RTOL = 0.05
 
 
+def _sat(interaction, pol, gs, ex, intensity, detuning):
+    """Saturation parameter via the kernel's API (strength, then formula)."""
+    return interaction.saturation_from_strength(
+        interaction.calculate_transition_strength(pol, gs, ex, B_FIELD),
+        TRANSITION_FREQUENCY,  # effective_transition_frequency
+        DOPPLER,
+        TRANSITION_FREQUENCY,  # laser_beam_frequency
+        detuning,
+        intensity,
+        NATURAL_LINEWIDTH,
+    )
+
+
 def _total_excitation_rate(interaction, gs: int, driving_pol: int) -> float:
     """Sum 0.5*s*Gamma/(1+s_total) over all excited states, mirroring common._calculate_excitation_rate."""
     n_ex = interaction.number_of_excited_states
     sats = np.zeros(n_ex)
     for ex in range(n_ex):
-        sats[ex] = interaction.calculate_saturation_parameter(
-            driving_pol,          # polarization
-            B_FIELD,              # magnetic_field_strength
-            gs,                   # ground_state
-            ex,                   # excited_state
-            LASER_INTENSITY,      # laser_intensity
-            NATURAL_LINEWIDTH,    # natural_linewidth
-            SATURATION_INTENSITY, # saturation_intensity
-            TRANSITION_FREQUENCY, # effective_transition_frequency
-            DOPPLER,              # doppler_shift
-            TRANSITION_FREQUENCY, # laser_beam_frequency
-            DETUNING,             # detuning
-        )
+        sats[ex] = _sat(interaction, driving_pol, gs, ex, LASER_INTENSITY,
+                        DETUNING)
     s_total = sats.sum()
     return float(np.sum(0.5 * sats * NATURAL_LINEWIDTH / (1.0 + s_total)))
 
@@ -97,11 +98,7 @@ def test_saturation_parameter_linear_in_intensity(interaction):
     """At s << 1, saturation parameter is linear in laser intensity."""
     intensities = [1e-4, 2e-4, 4e-4]            # W/m^2 -- well below saturation
     sats = [
-        interaction.calculate_saturation_parameter(
-            0, B_FIELD, GROUND_STATE, 10,       # sigma-, gs=4, ex=10 (strongest)
-            I, NATURAL_LINEWIDTH, SATURATION_INTENSITY,
-            TRANSITION_FREQUENCY, DOPPLER, TRANSITION_FREQUENCY, DETUNING,
-        )
+        _sat(interaction, 0, GROUND_STATE, 10, I, DETUNING)  # sigma-, ex=10 (strongest)
         for I in intensities
     ]
     assert sats[1] / sats[0] == pytest.approx(2.0, rel=1e-9)
@@ -113,11 +110,7 @@ def test_lorentzian_detuning_profile(interaction):
     """s(d) / s(0) = 1 / (1 + (2d/Gamma)^2)."""
     detunings = NATURAL_LINEWIDTH * np.array([-3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 3.0])
     sats = np.array([
-        interaction.calculate_saturation_parameter(
-            0, B_FIELD, GROUND_STATE, 10,
-            LASER_INTENSITY, NATURAL_LINEWIDTH, SATURATION_INTENSITY,
-            TRANSITION_FREQUENCY, DOPPLER, TRANSITION_FREQUENCY, d,
-        )
+        _sat(interaction, 0, GROUND_STATE, 10, LASER_INTENSITY, d)
         for d in detunings
     ])
     expected = 1.0 / (1.0 + (2.0 * detunings / NATURAL_LINEWIDTH) ** 2)

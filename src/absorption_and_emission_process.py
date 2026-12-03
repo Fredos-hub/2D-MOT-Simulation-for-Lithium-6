@@ -6,7 +6,6 @@ import numpy as np
 import scipy.constants as scc
 from numba import get_num_threads, get_thread_id, njit, prange
 
-import src.interaction_wrappers.dispatch as dispatch
 from util.simulation_typing import (
     ECSAtoms,
     ECSLasers,
@@ -77,7 +76,6 @@ def absorption_and_emission_default_timestep(
     transition_frequency = simulation_atoms.transition_frequency
     natural_linewidth = simulation_atoms.natural_linewidth
     atom_mass = simulation_atoms.mass
-    saturation_intensity = simulation_atoms.saturation_intensity
     n_ground_states = simulation_interaction.number_of_ground_states
     n_excited_states = simulation_interaction.number_of_excited_states
 
@@ -111,8 +109,7 @@ def absorption_and_emission_default_timestep(
     work_eff_trans_freq = np.empty(
         (nthreads, n_excited_states, 3), dtype=np.float64
     )
-    # Line strengths are laser-independent too: one lookup per substep
-    # (fast-path interactions, see interaction_wrappers/dispatch.py).
+    # Line strengths are laser-independent too: one lookup per substep.
     work_strength = np.empty(
         (nthreads, n_excited_states, 3), dtype=np.float64
     )
@@ -159,9 +156,11 @@ def absorption_and_emission_default_timestep(
                     eff_trans_freq[ex, pol] = (
                         zeeman_shift + transition_frequency
                     )
-                    strengths[ex, pol] = dispatch.transition_strength(
-                        simulation_interaction, pol, atom_ground_state, ex,
-                        b_norm,
+                    strengths[ex, pol] = simulation_interaction.calculate_transition_strength(
+                        polarization=pol,
+                        ground_state=atom_ground_state,
+                        excited_state=ex,
+                        magnetic_field_strength=b_norm,
                     )
 
             # Per-laser geometry + saturation, accumulating total saturation.
@@ -225,20 +224,16 @@ def absorption_and_emission_default_timestep(
                                 relI = relI1
                             else:
                                 relI = relI2
-                            sat = dispatch.saturation_parameter(
-                                simulation_interaction,
-                                strengths[ex, pol],
-                                pol,
-                                b_norm,
-                                atom_ground_state,
-                                ex,
-                                relI,
-                                natural_linewidth,
-                                saturation_intensity,
-                                eff_trans_freq[ex, pol],
-                                doppler_j,
-                                laser_freq_j,
-                                detuning_j,
+                            sat = simulation_interaction.saturation_from_strength(
+                                transition_strength=strengths[ex, pol],
+                                effective_transition_frequency=eff_trans_freq[
+                                    ex, pol
+                                ],
+                                doppler_shift=doppler_j,
+                                laser_beam_frequency=laser_freq_j,
+                                detuning=detuning_j,
+                                laser_intensity=relI,
+                                natural_linewidth=natural_linewidth,
                             )
                             saturation_parameters[j, ex, pol] = sat
                             total_saturation_parameter += sat
