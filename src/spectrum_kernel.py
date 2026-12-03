@@ -38,13 +38,6 @@ from src.magnetic_field import (
 # kernel does not depend on instantiating an atoms object.
 ATOM_NATURAL_LINEWIDTH = 2.0 * math.pi * 5.87e6  # rad/s
 ATOM_TRANSITION_FREQUENCY = 446799648.889e6  # Hz, D2 line CoG
-ATOM_SATURATION_INTENSITY = (
-    math.pi
-    * scc.h
-    * scc.c
-    * ATOM_NATURAL_LINEWIDTH
-    / (3.0 * (scc.c / ATOM_TRANSITION_FREQUENCY) ** 3)
-)
 
 
 INTERACTION_BUILDERS = {
@@ -309,22 +302,16 @@ def compute_spectrum_scan(
                 )
                 rI = rel_I[i, pol]
                 if rI > 0.0:
-                    # Signature: (polarization, B, ground_state, excited_state,
-                    #             laser_intensity, natural_linewidth, saturation_intensity,
-                    #             effective_transition_frequency, doppler_shift,
-                    #             laser_beam_frequency, detuning)
-                    sat0 = interaction.calculate_saturation_parameter(
-                        pol,
-                        B,
-                        gs,
-                        ex,
+                    sat0 = interaction.saturation_from_strength(
+                        interaction.calculate_transition_strength(
+                            pol, gs, ex, B
+                        ),
+                        eff_trans_freq_Hz[i, ex, pol],
+                        0.0,  # doppler_shift
+                        laser_beam_freq_Hz,
+                        0.0,  # detuning
                         rI,
                         Gamma,
-                        ATOM_SATURATION_INTENSITY,
-                        eff_trans_freq_Hz[i, ex, pol],
-                        0.0,
-                        laser_beam_freq_Hz,
-                        0.0,
                     )
                     S_0[i, ex, pol] = sat0
 

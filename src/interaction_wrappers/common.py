@@ -38,6 +38,8 @@ def _calculate_saturation_parameter(
     laser_intensity: float,  # in W/m^2 (after Gaussian profile)
     natural_linewidth: float,
 ):  # in rad/s
+    if transition_strength == 0.0:  # forbidden line; the formula gives exactly 0
+        return 0.0
 
     laser_beam_frequency_rad = laser_beam_frequency * 2 * math.pi
     effective_transition_frequency_rad = (

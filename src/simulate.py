@@ -38,6 +38,8 @@ class Simulation:
         laser_t_off: np.ndarray = None,
         modulations: list = None,
         laser_modulation: np.ndarray = None,
+        step_cap: float = 2e-5,
+        step_max: float = 5e-5,
     ):
 
         # setup objects
@@ -53,6 +55,9 @@ class Simulation:
         self.simulated_time = simulated_time
         self.step_resolution = step_resolution
         self.default_timestep = default_timestep
+        # field-change sub-step control (T, m); step_cap = 0: |B| tiers of the field model
+        self.step_cap = step_cap
+        self.step_max = step_max
         self.voxel_size = voxel_size
 
         # Laser active intervals [t_on, t_off) in global sim time; default always-on.
@@ -129,6 +134,8 @@ class Simulation:
                 default_timestep=self.default_timestep,
                 excitation_hist=self.excitation_hist,
                 substep_counter=self.substep_counter,
+                step_cap=self.step_cap,
+                step_max=self.step_max,
             )
         print("Warmup step completed.")
 
@@ -185,6 +192,8 @@ class Simulation:
             default_timestep=self.default_timestep,
             excitation_hist=self.excitation_hist,
             substep_counter=self.substep_counter,
+            step_cap=self.step_cap,
+            step_max=self.step_max,
         )
 
         # 5) Advance the step counter

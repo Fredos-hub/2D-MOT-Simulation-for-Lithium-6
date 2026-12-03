@@ -21,7 +21,6 @@ from src.interaction_wrappers import eighteen_level_wrappers as elw
 # --- Li-6 D2 line constants (only the linewidth enters the rate formula) ---
 NATURAL_LINEWIDTH = 2 * math.pi * 5.8724e6      # rad/s
 TRANSITION_FREQUENCY = 446.799677e12            # Hz
-SATURATION_INTENSITY = 25.4                     # W/m^2 (API parity; unused in formula)
 
 # --- Test conditions ---
 GROUND_STATE = 4
@@ -37,24 +36,26 @@ EXPECTED_RATIO = np.array([1.0, 2.0 / 3.0, 1.0 / 3.0])      # sigma-, pi, sigma+
 RTOL = 0.05
 
 
+def _sat(interaction, pol, gs, ex, intensity, detuning):
+    """Saturation parameter via the kernel's API (strength, then formula)."""
+    return interaction.saturation_from_strength(
+        interaction.calculate_transition_strength(pol, gs, ex, B_FIELD),
+        TRANSITION_FREQUENCY,  # effective_transition_frequency
+        DOPPLER,
+        TRANSITION_FREQUENCY,  # laser_beam_frequency
+        detuning,
+        intensity,
+        NATURAL_LINEWIDTH,
+    )
+
+
 def _total_excitation_rate(interaction, gs: int, driving_pol: int) -> float:
     """Sum 0.5*s*Gamma/(1+s_total) over all excited states, mirroring common._calculate_excitation_rate."""
     n_ex = interaction.number_of_excited_states
     sats = np.zeros(n_ex)
     for ex in range(n_ex):
-        sats[ex] = interaction.calculate_saturation_parameter(
-            driving_pol,          # polarization
-            B_FIELD,              # magnetic_field_strength
-            gs,                   # ground_state
-            ex,                   # excited_state
-            LASER_INTENSITY,      # laser_intensity
-            NATURAL_LINEWIDTH,    # natural_linewidth
-            SATURATION_INTENSITY, # saturation_intensity
-            TRANSITION_FREQUENCY, # effective_transition_frequency
-            DOPPLER,              # doppler_shift
-            TRANSITION_FREQUENCY, # laser_beam_frequency
-            DETUNING,             # detuning
-        )
+        sats[ex] = _sat(interaction, driving_pol, gs, ex, LASER_INTENSITY,
+                        DETUNING)
     s_total = sats.sum()
     return float(np.sum(0.5 * sats * NATURAL_LINEWIDTH / (1.0 + s_total)))
 
@@ -97,11 +98,7 @@ def test_saturation_parameter_linear_in_intensity(interaction):
     """At s << 1, saturation parameter is linear in laser intensity."""
     intensities = [1e-4, 2e-4, 4e-4]            # W/m^2 -- well below saturation
     sats = [
-        interaction.calculate_saturation_parameter(
-            0, B_FIELD, GROUND_STATE, 10,       # sigma-, gs=4, ex=10 (strongest)
-            I, NATURAL_LINEWIDTH, SATURATION_INTENSITY,
-            TRANSITION_FREQUENCY, DOPPLER, TRANSITION_FREQUENCY, DETUNING,
-        )
+        _sat(interaction, 0, GROUND_STATE, 10, I, DETUNING)  # sigma-, ex=10 (strongest)
         for I in intensities
     ]
     assert sats[1] / sats[0] == pytest.approx(2.0, rel=1e-9)
@@ -113,11 +110,7 @@ def test_lorentzian_detuning_profile(interaction):
     """s(d) / s(0) = 1 / (1 + (2d/Gamma)^2)."""
     detunings = NATURAL_LINEWIDTH * np.array([-3.0, -1.0, -0.5, 0.0, 0.5, 1.0, 3.0])
     sats = np.array([
-        interaction.calculate_saturation_parameter(
-            0, B_FIELD, GROUND_STATE, 10,
-            LASER_INTENSITY, NATURAL_LINEWIDTH, SATURATION_INTENSITY,
-            TRANSITION_FREQUENCY, DOPPLER, TRANSITION_FREQUENCY, d,
-        )
+        _sat(interaction, 0, GROUND_STATE, 10, LASER_INTENSITY, d)
         for d in detunings
     ])
     expected = 1.0 / (1.0 + (2.0 * detunings / NATURAL_LINEWIDTH) ** 2)
@@ -158,31 +151,67 @@ def test_18level_per_excited_state_transition_strength_sum_is_quarter():
         err_msg=f"per-ex sums: {sums}")
 
 
-def test_zeeman_slopes_match_simple_and_full_18level_at_low_field():
-    """At small B (~10 G), d(transition_frequency_shift)/dB should match between
-    SimpleEighteenLevelInteraction (pure Zeeman) and Lithium18LevelInteraction
-    (HFS + Zeeman). The HFS offset is constant in B and cancels in the slope."""
+def _exact_zeeman_shifts(B):
+    """Exact Li-6 D2 transition shifts E(B) - E(0) in Hz, indexed [gs, ex],
+    from the diagonalizer (same state labels as both 18-level models)."""
+    from src import diagonalizer_setup as ds
+    s = ds.get_li6_setup()
+
+    def shifts(H, Z, J, fsq, mf, f):
+        def energies(b):
+            v = ds._labeled_vectors(H, Z, b, s["I"], J, fsq, mf, f)
+            return np.einsum("ik,ij,jk->k", v, H + b * Z, v) / ds.H_PLANCK
+        return energies(B) - energies(0.0)
+
+    g = shifts(s["Hg_hfs"], s["Hg_zee"], s["Jg"], s["fsq_g"],
+               ds.GROUND_MF, ds.GROUND_F)
+    e = shifts(s["He_hfs"], s["He_zee"], s["Je"], s["fsq_e"],
+               ds.EXCITED_MF, ds.EXCITED_F)
+    return e[None, :] - g[:, None]
+
+
+def _allowed_transitions():
+    from src import diagonalizer_setup as ds
+    return [(gs, ex, pol) for gs in range(6) for ex in range(12)
+            for pol in range(3)
+            if ds.li6_d2_strength(gs, ex, pol, 1e-7) > 1e-3]
+
+
+def _model_shift(model, pol, gs, ex, B):
+    return (model.calculate_transition_frequency_shift(pol, gs, ex, B)
+            - model.calculate_transition_frequency_shift(pol, gs, ex, 0.0))
+
+
+def test_simple_18level_zeeman_slopes_match_exact_at_zero_field():
+    """As B -> 0 the exact slopes are g_F*mF; the simple model must reproduce
+    them. 1e-7 T: the 2P3/2 HFS is only a few MHz, so 0.1 G is already
+    ~30 % non-linear and cannot serve as the linear-regime field."""
     from src.interactions import SimpleEighteenLevelInteraction
     simple = SimpleEighteenLevelInteraction()
-    full = Lithium18LevelInteraction()
+    B = 1e-7
+    exact = _exact_zeeman_shifts(B)
+    for gs, ex, pol in _allowed_transitions():
+        if abs(exact[gs, ex] / B) < 1e6:  # (near-)zero slope
+            continue
+        np.testing.assert_allclose(
+            _model_shift(simple, pol, gs, ex, B) / B, exact[gs, ex] / B,
+            rtol=0.02, err_msg=f"(gs={gs}, ex={ex}, pol={pol})")
 
-    B_small = 1e-5  # 0.1 Gauss -- truly in the linear-Zeeman regime (E_Zeeman << E_HFS)
-    for gs in range(6):
-        for ex in range(12):
-            for pol in range(3):
-                # only allowed transitions (nonzero strength near B=0)
-                if elw.calculate_transition_strength(gs, ex, pol, B_small) < 1e-6:
-                    continue
-                slope_full = (full.calculate_transition_frequency_shift(pol, gs, ex, B_small)
-                              - full.calculate_transition_frequency_shift(pol, gs, ex, 0.0)) / B_small
-                slope_simple = (simple.calculate_transition_frequency_shift(pol, gs, ex, B_small)
-                                - simple.calculate_transition_frequency_shift(pol, gs, ex, 0.0)) / B_small
-                # skip transitions with zero Zeeman slope (m_e g_e == m_g g_g)
-                if abs(slope_simple) < 1e6:
-                    continue
-                np.testing.assert_allclose(slope_full, slope_simple, rtol=0.05,
-                    err_msg=f"(gs={gs}, ex={ex}, pol={pol}): "
-                            f"full={slope_full:.3e}, simple={slope_simple:.3e}")
+
+@pytest.mark.parametrize("B", [1e-7, 1e-6, 1e-5, 3e-5, 1e-4])
+def test_full_18level_zeeman_shift_matches_exact_below_1G(B):
+    """The empirical full-model fit must stay within 0.15 Gamma of the exact
+    shift up to 1 G (worst today: 0.124 Gamma, transitions 4->2 and 5->8).
+    Compared in absolute frequency: a slope ratio blows up a constant ~10 kHz
+    fit offset as 1/B near zero field."""
+    full = Lithium18LevelInteraction()
+    exact = _exact_zeeman_shifts(B)
+    gamma_hz = NATURAL_LINEWIDTH / (2 * math.pi)
+    for gs, ex, pol in _allowed_transitions():
+        err = abs(_model_shift(full, pol, gs, ex, B) - exact[gs, ex])
+        assert err < 0.15 * gamma_hz, (
+            f"(gs={gs}, ex={ex}, pol={pol}) B={B:g} T: "
+            f"|full - exact| = {err / gamma_hz:.3f} Gamma")
 
 
 def test_18level_zeeman_slopes_converge_to_6level_at_high_field():

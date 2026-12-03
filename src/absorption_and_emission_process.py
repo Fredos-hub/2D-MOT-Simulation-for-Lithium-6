@@ -28,6 +28,16 @@ def _advance_with_gravity(positions, velocities, atom_id, vel, dt):
     velocities[atom_id, 1] -= scc.g * dt
 
 
+@njit(inline="always")
+def _next_step_length(prev_len, db, last_ds, step_cap, step_max):
+    """Field-change controller: next sub-step length so that the field VECTOR changes by ~step_cap (T).
+
+    db = |dB| over the last sub-step of length last_ds (m). Growth <= x2, result in [1 um, step_max].
+    """
+    new_len = 0.9 * step_cap * last_ds / db if db > 0.0 else 2.0 * prev_len
+    return max(min(new_len, 2.0 * prev_len, step_max), 1e-6)
+
+
 @njit(parallel=True)
 def absorption_and_emission_default_timestep(
     atom_ids: np.ndarray,
@@ -39,6 +49,8 @@ def absorption_and_emission_default_timestep(
     default_timestep: float,
     excitation_hist: np.ndarray = None,
     substep_counter: np.ndarray = None,
+    step_cap: float = 0.0,
+    step_max: float = 1e-4,
 ) -> None:
     """Advance the given atoms over one default timestep (core physics kernel).
 
@@ -69,6 +81,12 @@ def absorption_and_emission_default_timestep(
         iteration (one substep) increments ``substep_counter[tid]``. Lightweight
         benchmark instrumentation (plan 04-06): purely additive, touches no
         physics branch; the total is reduced (summed) in the Python driver.
+    step_cap : float, optional
+        Field-change sub-step control, in T: sub-steps are sized so that the
+        field vector seen along the path changes by about ``step_cap``.
+        0 = |B| tiers of the field model.
+    step_max : float, optional
+        Upper bound of the sub-step length with ``step_cap > 0``, in m.
     """
     n_lasers = lasers.n_lasers
     laser_handedness = lasers.handedness
@@ -76,7 +94,6 @@ def absorption_and_emission_default_timestep(
     transition_frequency = simulation_atoms.transition_frequency
     natural_linewidth = simulation_atoms.natural_linewidth
     atom_mass = simulation_atoms.mass
-    saturation_intensity = simulation_atoms.saturation_intensity
     n_ground_states = simulation_interaction.number_of_ground_states
     n_excited_states = simulation_interaction.number_of_excited_states
 
@@ -110,6 +127,10 @@ def absorption_and_emission_default_timestep(
     work_eff_trans_freq = np.empty(
         (nthreads, n_excited_states, 3), dtype=np.float64
     )
+    # Line strengths are laser-independent too: one lookup per substep.
+    work_strength = np.empty(
+        (nthreads, n_excited_states, 3), dtype=np.float64
+    )
     work_branch = np.empty(
         (nthreads, n_excited_states, n_ground_states, 3), dtype=np.float64
     )
@@ -125,15 +146,36 @@ def absorption_and_emission_default_timestep(
         saturation_parameters = work_sat[tid]
         excitation_rates = work_exc_rates[tid]
         eff_trans_freq = work_eff_trans_freq[tid]
+        strengths = work_strength[tid]
         branching_ratios = work_branch[tid]
+
+        last_ds = 0.0  # path length of the last sub-step
 
         # main loop for this atom
         while accumulated_times[idx] < default_timestep:
             substep_counter[tid] += 1  # additive benchmark instrumentation
             pos = positions_arr[atom_id]
             vel = velocities_arr[atom_id]
+            bx0 = b_vec_arr[atom_id, 0]
+            by0 = b_vec_arr[atom_id, 1]
+            bz0 = b_vec_arr[atom_id, 2]
             magnetic_field.calculate_magnetic_field(simulation_atoms, atom_id)
-            magnetic_field.calculate_max_step_length(simulation_atoms, atom_id)
+            prev_len = max_step_lengths_arr[atom_id]
+            if step_cap <= 0.0 or prev_len <= 0.0:
+                # |B| tiers; with step_cap > 0 they only seed a new atom
+                magnetic_field.calculate_max_step_length(
+                    simulation_atoms, atom_id
+                )
+            elif last_ds > 0.0:
+                db = math.sqrt(
+                    (b_vec_arr[atom_id, 0] - bx0) ** 2
+                    + (b_vec_arr[atom_id, 1] - by0) ** 2
+                    + (b_vec_arr[atom_id, 2] - bz0) ** 2
+                )
+                max_step_lengths_arr[atom_id] = _next_step_length(
+                    prev_len, db, last_ds, step_cap, step_max
+                )
+            speed = math.sqrt(vel[0] ** 2 + vel[1] ** 2 + vel[2] ** 2)
             atom_ground_state = groundstates_arr[atom_id]
             atom_max_step_length = max_step_lengths_arr[atom_id]
             b_vec = b_vec_arr[atom_id]
@@ -151,6 +193,12 @@ def absorption_and_emission_default_timestep(
                     )
                     eff_trans_freq[ex, pol] = (
                         zeeman_shift + transition_frequency
+                    )
+                    strengths[ex, pol] = simulation_interaction.calculate_transition_strength(
+                        polarization=pol,
+                        ground_state=atom_ground_state,
+                        excited_state=ex,
+                        magnetic_field_strength=b_norm,
                     )
 
             # Per-laser geometry + saturation, accumulating total saturation.
@@ -214,20 +262,16 @@ def absorption_and_emission_default_timestep(
                                 relI = relI1
                             else:
                                 relI = relI2
-                            sat = simulation_interaction.calculate_saturation_parameter(
-                                polarization=pol,
-                                magnetic_field_strength=b_norm,
-                                ground_state=atom_ground_state,
-                                excited_state=ex,
-                                laser_intensity=relI,
-                                natural_linewidth=natural_linewidth,
-                                saturation_intensity=saturation_intensity,
+                            sat = simulation_interaction.saturation_from_strength(
+                                transition_strength=strengths[ex, pol],
                                 effective_transition_frequency=eff_trans_freq[
                                     ex, pol
                                 ],
                                 doppler_shift=doppler_j,
                                 laser_beam_frequency=laser_freq_j,
                                 detuning=detuning_j,
+                                laser_intensity=relI,
+                                natural_linewidth=natural_linewidth,
                             )
                             saturation_parameters[j, ex, pol] = sat
                             total_saturation_parameter += sat
@@ -277,6 +321,7 @@ def absorption_and_emission_default_timestep(
                 _advance_with_gravity(
                     positions_arr, velocities_arr, atom_id, vel, dt
                 )
+                last_ds = speed * dt
                 continue
 
             # rate > 0: draw τ once per event, then derive the event time from
@@ -307,6 +352,7 @@ def absorption_and_emission_default_timestep(
                 _advance_with_gravity(
                     positions_arr, velocities_arr, atom_id, vel, dt
                 )
+                last_ds = speed * dt
 
                 new_tau = tau - total_excitation_rate * dt
                 if new_tau < 0.0:
@@ -320,6 +366,7 @@ def absorption_and_emission_default_timestep(
                 _advance_with_gravity(
                     positions_arr, velocities_arr, atom_id, vel, t_event
                 )
+                last_ds = speed * t_event
 
                 excitation_counter[atom_id] += 1
                 accumulated_times[idx] += t_event
@@ -379,6 +426,7 @@ def absorption_and_emission_default_timestep(
                 _advance_with_gravity(
                     positions_arr, velocities_arr, atom_id, vel, delta
                 )
+                last_ds = speed * delta
 
                 new_tau = tau - total_excitation_rate * delta
                 if new_tau < 0.0:
