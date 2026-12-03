@@ -1,8 +1,9 @@
 """@njit helpers for the 6-level Li-6 interaction model."""
 
-import numpy as np
 import scipy.constants as scc
 from numba import njit
+
+from util.simulation_typing import F64Array, I32Array
 
 
 @njit
@@ -11,9 +12,9 @@ def _calculate_transition_frequency_shift(
     excited_state: int,
     magnetic_field_strength: float,
     mu_B: float,
-    ground_mJ: float,
-    excited_mJ: float,
-):
+    ground_mJ: F64Array,
+    excited_mJ: F64Array,
+) -> float:
 
     # Landé g-factors: S1/2 (g = 2) and P3/2 (g = 4/3)
     g_s = 2.0
@@ -37,8 +38,8 @@ def _is_transition_allowed(
     polarization: int,
     ground_state: int,
     excited_state: int,
-    allowed_transitions: np.ndarray,
-):
+    allowed_transitions: I32Array,
+) -> bool:
 
     for i in range(allowed_transitions.shape[0]):
         if (

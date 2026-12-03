@@ -33,6 +33,11 @@ from src.magnetic_field import (
     IdealQuadrupoleField,
     ZeemanField,
 )
+from util.simulation_typing import (
+    F64Array,
+    LightAtomInteraction,
+    MagneticField,
+)
 
 # Same physical constants the Li6 jitclass exposes, duplicated here so the
 # kernel does not depend on instantiating an atoms object.
@@ -80,7 +85,7 @@ class ScanResult:
     counts_per_groundstate: np.ndarray  # shape (len(groundstates),)
 
 
-def build_interaction(name: str):
+def build_interaction(name: str) -> LightAtomInteraction:
     """Instantiate an interaction model by class name.
 
     Parameters
@@ -104,7 +109,7 @@ def build_interaction(name: str):
     return cls()
 
 
-def build_magnetic_field(config: dict | None):
+def build_magnetic_field(config: dict | None) -> MagneticField | None:
     """Build a magnetic-field jitclass from a parameters.json block.
 
     Reads the 'Magnetic_Fields' block. Returns None if config is None
@@ -185,7 +190,14 @@ def _handedness_weights(angle: float, handedness: int) -> np.ndarray:
     return w
 
 
-def _gaussian_intensity(positions, origin, direction, waist, wavelength, peak):
+def _gaussian_intensity(
+    positions: F64Array,
+    origin: F64Array,
+    direction: F64Array,
+    waist: float,
+    wavelength: float,
+    peak: float,
+) -> F64Array:
     """Vectorised Gaussian beam intensity. Zero outside the local waist."""
     rel = positions - origin
     z = rel @ direction
@@ -208,8 +220,8 @@ def compute_spectrum_scan(
     positions: np.ndarray,
     velocities: np.ndarray,
     ground_states: np.ndarray,
-    interaction,
-    magnetic_field,
+    interaction: LightAtomInteraction,
+    magnetic_field: MagneticField | None,
     beam: BeamConfig,
     detunings_MHz: np.ndarray,
 ) -> ScanResult:

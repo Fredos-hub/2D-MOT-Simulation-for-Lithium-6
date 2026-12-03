@@ -8,7 +8,7 @@ import time
 from datetime import datetime
 
 import numpy as np
-from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtCore import QObject, QThread, pyqtSignal
 
 from src import checkpoint
 from src.parameters import ParameterError, Parameters
@@ -37,7 +37,7 @@ class BatchSimulationWorker(QThread):
         self,
         directory: str,
         file_names: list,
-        parent=None,
+        parent: QObject | None = None,
         buffer_size: int = 10000,
         checkpoint_interval: float = 30.0,
         resume_checkpoint_dir: str | None = None,
@@ -177,7 +177,7 @@ class BatchSimulationWorker(QThread):
         self,
         run_idx: int,
         step: int,
-        current_atom_states: ECSAtoms = None,
+        current_atom_states: ECSAtoms | None = None,
         alive_ids: np.ndarray | None = None,
         excitation_counter: np.ndarray | None = None,
         write_position: bool = True,

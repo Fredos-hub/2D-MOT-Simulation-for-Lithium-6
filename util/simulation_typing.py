@@ -1,196 +1,192 @@
+"""Interfaces of the jitclasses that cross the Numba boundary.
+
+Type hints and editor tooltips only. The implementations are jitclasses in
+src/ (atoms, lasers, magnetic_field, interactions); they are not checked
+against these Protocols at runtime. tests/test_simulation_typing.py keeps
+attribute names/dtypes and method signatures in sync.
+
+Units are SI: m, s, kg, T, W; "Hz" is cyclic frequency, "rad/s" angular.
+Array shapes use n = number of atom slots, n_lasers = number of beams.
+"""
+
+from typing import Protocol
+
 import numpy as np
-import scipy.constants as scc
+import numpy.typing as npt
 
-# Dummy classes for type hints and IDE tooltips only.
-# The real implementations are jitclasses in src/ — these dummies are never
-# instantiated in a simulation run.
+F64Array = npt.NDArray[np.float64]
+I32Array = npt.NDArray[np.int32]
+I64Array = npt.NDArray[np.int64]
 
 
-class ECSAtoms:
-    """
-    Dummy interface matching the Li6 jitclass in src/atoms.py.
+class ECSAtoms(Protocol):
+    """Atom container, one row per atom slot (Li6, Sr88 in src/atoms.py)."""
 
-    Attributes
-    ----------
-    n : int
-    mass_u : float                   atomic mass in u
-    mass : float                     atomic mass in kg
-    natural_linewidth : float        rad/s
-    transition_frequency : float     Hz (D2 line COG)
-    saturation_intensity : float     W/m²
-    velocities : ndarray (n, 3)      float64
-    positions : ndarray (n, 3)       float64
-    magnetic_field_vectors : ndarray (n, 3)  float64
-    magnetic_field_strength : ndarray (n,)   float64
-    max_step_lengths : ndarray (n,)  float64
-    subjective_time : ndarray (n,)   float64
-    time_overshoot : ndarray (n,)    float64  – per-atom injection clock (pre-activation)
-    pending_optical_depth : ndarray (n,)  float64  – remaining optical depth τ carried across substeps
-    status : ndarray (n,)            int32    – -1 inactive, 1 alive, 0 dead
-    location_tags : ndarray (n,)     int32
-    groundstates : ndarray (n,)      int32
-    atom_ids : ndarray (n,)          int32
-    """
-
-    def __init__(self, n: int = 1000) -> None:
-        self.n = n
-        self.mass_u = 6.015
-        self.mass = (
-            self.mass_u * scc.physical_constants["atomic mass constant"][0]
-        )
-        self.natural_linewidth = 2 * np.pi * 5.87e6
-        self.transition_frequency = 446799648.889e6
-        self.saturation_intensity = (
-            np.pi * scc.h * scc.c * self.natural_linewidth
-        ) / (3.0 * (scc.c / self.transition_frequency) ** 3)
-
-        self.velocities = np.zeros((n, 3), dtype=np.float64)
-        self.positions = np.zeros((n, 3), dtype=np.float64)
-        self.magnetic_field_vectors = np.zeros((n, 3), dtype=np.float64)
-        self.magnetic_field_strength = np.zeros(n, dtype=np.float64)
-        self.max_step_lengths = np.zeros(n, dtype=np.float64)
-        self.subjective_time = np.zeros(n, dtype=np.float64)
-        self.time_overshoot = np.zeros(n, dtype=np.float64)
-        self.pending_optical_depth = np.zeros(n, dtype=np.float64)
-        self.status = np.full(n, -1, dtype=np.int32)
-        self.location_tags = np.zeros(n, dtype=np.int32)
-        self.groundstates = np.zeros(n, dtype=np.int32)
-        self.atom_ids = np.arange(n, dtype=np.int32)
+    n: int
+    """Number of atom slots."""
+    mass: float
+    """Atomic mass, kg."""
+    mass_u: float
+    """Atomic mass, u."""
+    natural_linewidth: float
+    """Natural linewidth Γ of the cooling line, rad/s."""
+    transition_frequency: float
+    """Line centre of the cooling transition at B = 0, Hz."""
+    saturation_intensity: float
+    """Two-level saturation intensity π h c Γ / (3 λ³), W/m²."""
+    velocities: F64Array
+    """(n, 3) velocity, m/s."""
+    positions: F64Array
+    """(n, 3) position, m."""
+    magnetic_field_vectors: F64Array
+    """(n, 3) field at the atom, T (MagneticField.calculate_magnetic_field)."""
+    magnetic_field_strength: F64Array
+    """(n,) |B| at the atom, T."""
+    max_step_lengths: F64Array
+    """(n,) sub-step length limit, m (|B| tiers or field-change control)."""
+    subjective_time: F64Array
+    """(n,) per-atom clock, s."""
+    time_overshoot: F64Array
+    """(n,) injection clock before activation, s."""
+    pending_optical_depth: F64Array
+    """(n,) optical depth left to the next excitation, carried across
+    sub-steps (0 = none drawn)."""
+    status: I32Array
+    """(n,) -1 not yet injected, 1 alive, 0 dead."""
+    location_tags: I32Array
+    """(n,) setup-region tag (checkpointed, not used by the kernel)."""
+    groundstates: I32Array
+    """(n,) index into the interaction's ground-state list."""
+    atom_ids: I32Array
+    """(n,) unique atom id."""
 
     def set_starting_conditions(
         self,
-        positions: np.ndarray,
-        velocities: np.ndarray,
-        groundstates: np.ndarray,
-        starting_times: np.ndarray,
+        positions: F64Array,
+        velocities: F64Array,
+        groundstates: I32Array,
+        starting_times: F64Array,
     ) -> None:
+        """Load the initial state of all n slots.
+
+        positions, velocities: (n, 3), m and m/s. groundstates: (n,).
+        starting_times: (n,) injection times, s, stored in time_overshoot.
+        status is not touched: atoms stay -1 until Simulation.step
+        activates them.
         """
-        Sets positions, velocities, groundstates and time_overshoot.
-        Does NOT reset status — atoms start as inactive (-1) until activated by Simulation.step().
-        """
-        self.positions[:] = positions
-        self.velocities[:] = velocities
-        self.groundstates[:] = groundstates
-        self.time_overshoot[:] = starting_times
+        ...
 
 
-class MagneticField:
-    """
-    Dummy interface matching the magnetic-field jitclasses in src/magnetic_field.py.
+class ECSLasers(Protocol):
+    """Gaussian beams (LaserComponent in src/lasers.py), one row per beam."""
 
-    All methods receive a single integer atom_id (not an array) when called from
-    inside the @njit per-atom while-loop.
-    """
-
-    def calculate_magnetic_field(
-        self, simulation_atoms: ECSAtoms, atom_id: int
-    ) -> None:
-        raise NotImplementedError
-
-    def calculate_max_step_length(
-        self, simulation_atoms: ECSAtoms, atom_id: int
-    ) -> None:
-        raise NotImplementedError
-
-    def calculate_mean_free_path(
-        self, mean_excitation_time: float, atom_velocity: np.ndarray
-    ) -> float:
-        raise NotImplementedError
-
-    def calculate_max_time_step(
-        self, max_step_length: float, atom_velocity: np.ndarray
-    ) -> float:
-        raise NotImplementedError
-
-
-class ECSLasers:
-    """
-    Dummy interface matching the LaserComponent jitclass in src/lasers.py.
-
-    Attributes
-    ----------
-    n_lasers : int
-    beam_waists : ndarray (n,)             float64  m
-    origins : ndarray (n, 3)               float64  m
-    normalized_directions : ndarray (n, 3) float64
-    beam_powers : ndarray (n,)             float64  W
-    beam_frequencies : ndarray (n,)        float64  Hz
-    detunings : ndarray (n,)               float64  rad/s
-    handedness : ndarray (n,)              int32    +1 σ⁺, -1 σ⁻, 0 linear
-    wave_vectors : ndarray (n, 3)          float64  rad/m
-    beam_wavelengths : ndarray (n,)        float64  m
-    initial_intensities : ndarray (n,)     float64  W/m²
-    refractive_indices : ndarray (n,)      float64
-    """
-
-    def __init__(self, n_lasers: int) -> None:
-        self.n_lasers = n_lasers
-        self.beam_waists = np.zeros(n_lasers, dtype=np.float64)
-        self.origins = np.zeros((n_lasers, 3), dtype=np.float64)
-        self.normalized_directions = np.zeros((n_lasers, 3), dtype=np.float64)
-        self.beam_powers = np.zeros(n_lasers, dtype=np.float64)
-        self.beam_frequencies = np.zeros(n_lasers, dtype=np.float64)
-        self.detunings = np.zeros(n_lasers, dtype=np.float64)
-        self.handedness = np.zeros(n_lasers, dtype=np.int32)
-        self.wave_vectors = np.zeros((n_lasers, 3), dtype=np.float64)
-        self.beam_wavelengths = np.zeros(n_lasers, dtype=np.float64)
-        self.initial_intensities = np.zeros(n_lasers, dtype=np.float64)
-        self.refractive_indices = np.ones(n_lasers, dtype=np.float64)
+    n_lasers: int
+    """Number of beams."""
+    beam_waists: F64Array
+    """(n_lasers,) 1/e² intensity radius at the focus, m."""
+    origins: F64Array
+    """(n_lasers, 3) focus position, m."""
+    normalized_directions: F64Array
+    """(n_lasers, 3) unit propagation vector."""
+    beam_powers: F64Array
+    """(n_lasers,) total power, W."""
+    beam_frequencies: F64Array
+    """(n_lasers,) reference frequency, Hz (JSON: MHz)."""
+    detunings: F64Array
+    """(n_lasers,) detuning added to the reference, rad/s (JSON: Γ)."""
+    handedness: I32Array
+    """(n_lasers,) +1 helicity +1 (σ⁺ for k ∥ B), -1 helicity -1,
+    0 linear."""
+    wave_vectors: F64Array
+    """(n_lasers, 3) k = 2π/λ · direction, rad/m."""
+    beam_wavelengths: F64Array
+    """(n_lasers,) vacuum wavelength c / beam_frequency, m."""
+    initial_intensities: F64Array
+    """(n_lasers,) peak intensity 2P / (π w²), W/m²."""
+    refractive_indices: F64Array
+    """(n_lasers,) refractive index for the Rayleigh range (1 = vacuum)."""
 
     def add_laser(
         self,
         index: int,
         waist: float,
-        origin: np.ndarray,
-        direction: np.ndarray,
+        origin: F64Array,
+        direction: F64Array,
         beam_power: float,
         beam_frequency: float,
         detuning: float,
         handedness: int,
     ) -> None:
-        self.beam_waists[index] = waist
-        self.origins[index] = origin
-        norm = np.linalg.norm(direction)
-        self.normalized_directions[index] = direction / norm
-        self.beam_powers[index] = beam_power
-        self.beam_frequencies[index] = beam_frequency
-        self.detunings[index] = detuning
-        self.handedness[index] = handedness
-        self.beam_wavelengths[index] = scc.c / beam_frequency
-        k = 2 * np.pi / self.beam_wavelengths[index]
-        self.wave_vectors[index] = k * self.normalized_directions[index]
-        self.initial_intensities[index] = 2 * beam_power / (np.pi * waist**2)
+        """Fill row `index` and derive direction, λ, k and peak intensity.
+
+        waist: m. origin, direction: (3,), direction need not be
+        normalised. beam_power: W. beam_frequency: Hz. detuning: rad/s.
+        handedness: +1, -1 or 0 (see `handedness`).
+        """
+        ...
 
 
-class LightAtomInteraction:
-    """
-    Dummy interface matching the interaction jitclasses in src/interactions.py.
+class MagneticField(Protocol):
+    """Static field model (src/magnetic_field.py).
 
-    All four concrete classes (Lithium6LevelInteraction, Lithium18LevelInteraction,
-    Lithium4LevelInteraction, SimpleEighteenLevelInteraction) expose this interface.
-
-    Attributes
-    ----------
-    number_of_ground_states : int
-    number_of_excited_states : int
+    Ideal, Zeeman, Elliptical, DipoleBar, CuboidBar and Grid models. The
+    kernel calls the per-atom methods with a scalar atom index from inside
+    its per-atom loop. Most models also have field_at_positions(positions)
+    -> (B, |B|) for plots; it is not part of this interface.
     """
 
-    def __init__(self) -> None:
-        self.number_of_ground_states = 2
-        self.number_of_excited_states = 4
-
-    def calculate_rate(
-        self,
-        saturation_parameters: np.ndarray,
-        total_saturation_parameter: float,
-        natural_linewidth: float,
-        excitation_rates: np.ndarray,
+    def calculate_magnetic_field(
+        self, simulation_atoms: ECSAtoms, atom_id: int
     ) -> None:
-        """
-        Fills excitation_rates in-place from saturation_parameters.
-        Shape of both arrays: (n_lasers, n_excited_states, 3).
-        """
-        pass
+        """Write B (T) and |B| of atom `atom_id` into
+        magnetic_field_vectors and magnetic_field_strength."""
+        ...
+
+    def calculate_max_step_length(
+        self, simulation_atoms: ECSAtoms, atom_id: int
+    ) -> None:
+        """Set max_step_lengths[atom_id] (m) from the |B| tiers at the
+        atom's current field."""
+        ...
+
+    def calculate_mean_free_path(
+        self, mean_excitation_time: float, atom_velocity: F64Array
+    ) -> float:
+        """Distance (m) covered in mean_excitation_time (s) at
+        atom_velocity (3,), m/s."""
+        ...
+
+    def calculate_max_time_step(
+        self, max_step_length: float, atom_velocity: F64Array
+    ) -> float:
+        """Time (s) to cover max_step_length (m) at atom_velocity (3,),
+        m/s."""
+        ...
+
+
+class LightAtomInteraction(Protocol):
+    """Level model (src/interactions.py).
+
+    Lithium6Level, Lithium18Level, SimpleEighteenLevel, Lithium4Level,
+    Lithium6Diagonalizer and Lithium6DiagonalizerTable interactions.
+    polarization: 0 σ⁻, 1 π, 2 σ⁺ (Δm = pol - 1, quantisation axis
+    along B). ground_state / excited_state index the model's level lists.
+    """
+
+    number_of_ground_states: int
+    """Number of ground sublevels."""
+    number_of_excited_states: int
+    """Number of excited sublevels."""
+
+    def calculate_transition_frequency_shift(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Line position relative to transition_frequency at |B| (T), Hz."""
+        ...
 
     def calculate_transition_strength(
         self,
@@ -199,8 +195,11 @@ class LightAtomInteraction:
         excited_state: int,
         magnetic_field_strength: float,
     ) -> float:
-        """Line strength |CG|^2 (required; looked up once per sub-step by the kernel)."""
-        return 0.0
+        """Line strength |CG|² at |B| (T); 0 for forbidden lines.
+
+        The kernel evaluates it once per sub-step for all lines.
+        """
+        ...
 
     def saturation_from_strength(
         self,
@@ -212,18 +211,30 @@ class LightAtomInteraction:
         laser_intensity: float,
         natural_linewidth: float,
     ) -> float:
-        """Saturation parameter for a given line strength (required; called per laser by the kernel)."""
-        return 0.0
+        """Saturation parameter of one beam on one line (per laser).
 
-    def calculate_transition_frequency_shift(
+        transition_strength: |CG|² from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m² in this polarization. natural_linewidth:
+        rad/s. Returns exactly 0 for transition_strength = 0.
+        """
+        ...
+
+    def calculate_rate(
         self,
-        polarization: int,
-        ground_state: int,
-        excited_state: int,
-        magnetic_field_strength: float,
-    ) -> float:
-        """Returns the Zeeman frequency shift (rad/s) for the given transition."""
-        return 0.0
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
+        """Fill excitation_rates (1/s) in place.
+
+        Both arrays have shape (n_lasers, number_of_excited_states, 3).
+        total_saturation_parameter: sum over all beams and lines.
+        natural_linewidth: rad/s.
+        """
+        ...
 
     def calculate_branching_ratio(
         self,
@@ -232,8 +243,6 @@ class LightAtomInteraction:
         excited_state: int,
         magnetic_field_strength: float,
     ) -> float:
-        """
-        Returns the spontaneous-emission branching weight into
-        |excited_state⟩ → |ground_state⟩ for the given polarization channel.
-        """
-        return 0.0
+        """Spontaneous-decay weight excited_state -> ground_state in this
+        polarization channel at |B| (T)."""
+        ...

@@ -11,6 +11,7 @@ import src.interaction_wrappers.eighteen_level_wrappers as elw
 import src.interaction_wrappers.four_level_wrappers as flw
 import src.interaction_wrappers.simple_eighteen_level_wrappers as simple_elw
 import src.interaction_wrappers.six_level_wrappers as slw
+from util.simulation_typing import F64Array
 
 BOHR_MAGNETON = scc.physical_constants["Bohr magneton"][0]
 
@@ -36,7 +37,7 @@ class Lithium6LevelInteraction:
     m_J levels directly.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.number_of_ground_states = 2
         self.number_of_excited_states = 4
         self.mu_B = BOHR_MAGNETON
@@ -86,11 +87,11 @@ class Lithium6LevelInteraction:
 
     def calculate_rate(
         self,
-        saturation_parameters,
-        total_saturation_parameter,
-        natural_linewidth,
-        excitation_rates,
-    ):
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
         """Fill excitation_rates in place from the per-transition saturation.
 
         Delegates to the shared excitation-rate kernel in
@@ -115,18 +116,26 @@ class Lithium6LevelInteraction:
         )
 
     def calculate_transition_strength(
-        self, polarization, ground_state, excited_state,
-        magnetic_field_strength,
-    ):
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
         """Line strength |CG|^2 (laser-independent, looked up once per
         substep by the kernel)."""
         return self.branch_table[excited_state][ground_state][polarization]
 
     def saturation_from_strength(
-        self, transition_strength, effective_transition_frequency,
-        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
-        natural_linewidth,
-    ):
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
         """Saturation parameter of one laser on one line (called per laser
         by the kernel).
 
@@ -151,7 +160,7 @@ class Lithium6LevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Calculate the Zeeman frequency shift for a transition.
 
         Parameters
@@ -186,7 +195,7 @@ class Lithium6LevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Branching ratio (|CG|^2 weight) for a (ground, excited, pol) tuple.
 
         Used to distribute spontaneous decay over the allowed transitions.
@@ -225,7 +234,7 @@ class Lithium18LevelInteraction:
     field-dependent fits in eighteen_level_wrappers.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
 
         self.number_of_ground_states = 6
         self.number_of_excited_states = 12
@@ -236,7 +245,7 @@ class Lithium18LevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Calculate the Zeeman frequency shift for a transition.
 
         Parameters
@@ -266,11 +275,11 @@ class Lithium18LevelInteraction:
 
     def calculate_rate(
         self,
-        saturation_parameters,
-        total_saturation_parameter,
-        natural_linewidth,
-        excitation_rates,
-    ):
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
         """Fill excitation_rates in place from the per-transition saturation.
 
         Delegates to the shared excitation-rate kernel in
@@ -295,9 +304,12 @@ class Lithium18LevelInteraction:
         )
 
     def calculate_transition_strength(
-        self, polarization, ground_state, excited_state,
-        magnetic_field_strength,
-    ):
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
         """Line strength |CG|^2 (laser-independent, looked up once per
         substep by the kernel)."""
         return elw.calculate_transition_strength(
@@ -308,10 +320,15 @@ class Lithium18LevelInteraction:
         )
 
     def saturation_from_strength(
-        self, transition_strength, effective_transition_frequency,
-        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
-        natural_linewidth,
-    ):
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
         """Saturation parameter of one laser on one line (called per laser
         by the kernel).
 
@@ -336,7 +353,7 @@ class Lithium18LevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Branching ratio (|CG|^2 weight) for a (ground, excited, pol) tuple.
 
         Used to distribute spontaneous decay over the allowed transitions.
@@ -384,7 +401,7 @@ class Lithium6DiagonalizerInteraction:
     fresh on every call (Pitfall 1).
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.number_of_ground_states = 6
         self.number_of_excited_states = 12
 
@@ -394,7 +411,7 @@ class Lithium6DiagonalizerInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Field-induced Zeeman/HFS shift in Hz (added to transition_frequency)."""
         return diw.shift(
             ground_state, excited_state, magnetic_field_strength
@@ -402,11 +419,11 @@ class Lithium6DiagonalizerInteraction:
 
     def calculate_rate(
         self,
-        saturation_parameters,
-        total_saturation_parameter,
-        natural_linewidth,
-        excitation_rates,
-    ):
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
         """Fill excitation_rates in place via the shared kernel."""
         common._calculate_excitation_rate(
             saturation_parameters=saturation_parameters,
@@ -416,9 +433,12 @@ class Lithium6DiagonalizerInteraction:
         )
 
     def calculate_transition_strength(
-        self, polarization, ground_state, excited_state,
-        magnetic_field_strength,
-    ):
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
         """Line strength |CG|^2 (laser-independent, looked up once per
         substep by the kernel)."""
         return diw.strength(
@@ -426,10 +446,15 @@ class Lithium6DiagonalizerInteraction:
         )
 
     def saturation_from_strength(
-        self, transition_strength, effective_transition_frequency,
-        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
-        natural_linewidth,
-    ):
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
         """Saturation parameter of one laser on one line (called per laser
         by the kernel).
 
@@ -454,7 +479,7 @@ class Lithium6DiagonalizerInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Decay weight = transition strength (same as the fit models)."""
         return diw.strength(
             polarization, ground_state, excited_state, magnetic_field_strength
@@ -486,7 +511,12 @@ class Lithium6DiagonalizerTableInteraction:
     no-runtime-eigh fallback (D-01, D-12).
     """
 
-    def __init__(self, b_axis, pos_table, strength_table):
+    def __init__(
+        self,
+        b_axis: F64Array,
+        pos_table: F64Array,
+        strength_table: F64Array,
+    ) -> None:
         self.number_of_ground_states = 6
         self.number_of_excited_states = 12
         self.b_axis = b_axis
@@ -499,7 +529,7 @@ class Lithium6DiagonalizerTableInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Field-induced shift in Hz, interpolated from the table (pol-free)."""
         lo, hi, f = diw._bracket(self.b_axis, magnetic_field_strength)
         p = self.pos_table
@@ -510,11 +540,11 @@ class Lithium6DiagonalizerTableInteraction:
 
     def calculate_rate(
         self,
-        saturation_parameters,
-        total_saturation_parameter,
-        natural_linewidth,
-        excitation_rates,
-    ):
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
         """Fill excitation_rates in place via the shared kernel."""
         common._calculate_excitation_rate(
             saturation_parameters=saturation_parameters,
@@ -524,9 +554,12 @@ class Lithium6DiagonalizerTableInteraction:
         )
 
     def calculate_transition_strength(
-        self, polarization, ground_state, excited_state,
-        magnetic_field_strength,
-    ):
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
         """Line strength |CG|^2 (laser-independent, looked up once per
         substep by the kernel)."""
         lo, hi, f = diw._bracket(self.b_axis, magnetic_field_strength)
@@ -537,10 +570,15 @@ class Lithium6DiagonalizerTableInteraction:
         )
 
     def saturation_from_strength(
-        self, transition_strength, effective_transition_frequency,
-        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
-        natural_linewidth,
-    ):
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
         """Saturation parameter of one laser on one line (called per laser
         by the kernel).
 
@@ -565,7 +603,7 @@ class Lithium6DiagonalizerTableInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Decay weight = interpolated transition strength."""
         lo, hi, f = diw._bracket(self.b_axis, magnetic_field_strength)
         s = self.strength_table
@@ -595,7 +633,7 @@ class Lithium4LevelInteraction:
     Allowed transitions have unit strength; all others are zero.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.number_of_ground_states = 1
         self.number_of_excited_states = 3
 
@@ -610,11 +648,11 @@ class Lithium4LevelInteraction:
 
     def calculate_rate(
         self,
-        saturation_parameters,
-        total_saturation_parameter,
-        natural_linewidth,
-        excitation_rates,
-    ):
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
         """Fill excitation_rates in place from the per-transition saturation.
 
         Delegates to the shared excitation-rate kernel in
@@ -640,9 +678,12 @@ class Lithium4LevelInteraction:
         return
 
     def calculate_transition_strength(
-        self, polarization, ground_state, excited_state,
-        magnetic_field_strength,
-    ):
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
         """Line strength |CG|^2 (laser-independent, looked up once per
         substep by the kernel)."""
         allowed = flw._is_transition_allowed(
@@ -654,10 +695,15 @@ class Lithium4LevelInteraction:
         return 1.0 if allowed else 0.0
 
     def saturation_from_strength(
-        self, transition_strength, effective_transition_frequency,
-        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
-        natural_linewidth,
-    ):
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
         """Saturation parameter of one laser on one line (called per laser
         by the kernel).
 
@@ -682,7 +728,7 @@ class Lithium4LevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Branching ratio (|CG|^2 weight) for a (ground, excited, pol) tuple.
 
         Used to distribute spontaneous decay over the allowed transitions.
@@ -709,7 +755,7 @@ class Lithium4LevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Calculate the Zeeman frequency shift for a transition.
 
         Parameters
@@ -764,7 +810,7 @@ class SimpleEighteenLevelInteraction:
     18-level model.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
 
         self.mu_B = BOHR_MAGNETON
 
@@ -824,7 +870,7 @@ class SimpleEighteenLevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Calculate the Zeeman frequency shift for a transition.
 
         Parameters
@@ -859,11 +905,11 @@ class SimpleEighteenLevelInteraction:
 
     def calculate_rate(
         self,
-        saturation_parameters,
-        total_saturation_parameter,
-        natural_linewidth,
-        excitation_rates,
-    ):
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
         """Fill excitation_rates in place from the per-transition saturation.
 
         Delegates to the shared excitation-rate kernel in
@@ -888,9 +934,12 @@ class SimpleEighteenLevelInteraction:
         )
 
     def calculate_transition_strength(
-        self, polarization, ground_state, excited_state,
-        magnetic_field_strength,
-    ):
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
         """Line strength |CG|^2 (laser-independent, looked up once per
         substep by the kernel)."""
         return self.transition_strength_table[
@@ -898,10 +947,15 @@ class SimpleEighteenLevelInteraction:
         ]
 
     def saturation_from_strength(
-        self, transition_strength, effective_transition_frequency,
-        doppler_shift, laser_beam_frequency, detuning, laser_intensity,
-        natural_linewidth,
-    ):
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
         """Saturation parameter of one laser on one line (called per laser
         by the kernel).
 
@@ -926,7 +980,7 @@ class SimpleEighteenLevelInteraction:
         ground_state: int,
         excited_state: int,
         magnetic_field_strength: float,
-    ):
+    ) -> float:
         """Branching ratio (|CG|^2 weight) for a (ground, excited, pol) tuple.
 
         Used to distribute spontaneous decay over the allowed transitions.
@@ -949,7 +1003,7 @@ class SimpleEighteenLevelInteraction:
             ground_state, excited_state, polarization
         ]
 
-    def _populate_transition_strength_table(self):
+    def _populate_transition_strength_table(self) -> None:
         """Build and attach the transition-strength table (Numba-friendly).
 
         Shaped (n_ground, n_excited, n_pol). Zero-initialized (forbidden /

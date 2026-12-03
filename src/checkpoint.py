@@ -17,12 +17,18 @@ bit-perfectly without patching Numba. For Monte Carlo physics this is fine
 — aggregate statistics are unchanged, only individual trajectories diverge.
 """
 
+from __future__ import annotations
+
 import base64
 import json
 import os
 import pickle
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from src.simulate import Simulation
 
 CHECKPOINT_VERSION = 1
 
@@ -44,7 +50,11 @@ _ATOM_ARRAYS = (
 )
 
 
-def save_checkpoint(sim, batch_state, dest_dir):
+def save_checkpoint(
+    sim: Simulation,
+    batch_state: dict[str, Any],
+    dest_dir: str,
+) -> str:
     """Write a checkpoint pair into dest_dir.
 
     Parameters
@@ -109,7 +119,9 @@ def save_checkpoint(sim, batch_state, dest_dir):
     return dest_dir
 
 
-def load_checkpoint(checkpoint_dir):
+def load_checkpoint(
+    checkpoint_dir: str,
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
     """Read a checkpoint from checkpoint_dir.
 
     Returns
@@ -146,7 +158,7 @@ def load_checkpoint(checkpoint_dir):
     return arrays, meta
 
 
-def restore_atom_state(sim, arrays):
+def restore_atom_state(sim: Simulation, arrays: dict[str, np.ndarray]) -> None:
     """Write checkpoint arrays into a freshly-built Simulation.
 
     Call this after constructing `sim` via `Parameters.build_simulation()`
@@ -175,7 +187,7 @@ def restore_atom_state(sim, arrays):
     sim.excitation_hist[:] = arrays["excitation_hist"]
 
 
-def find_resumable_checkpoint(batch_folder):
+def find_resumable_checkpoint(batch_folder: str) -> str | None:
     """Scan a batch folder for a resumable checkpoint.
 
     Looks for batch_folder/run_*/checkpoint.json. Returns the path to the
