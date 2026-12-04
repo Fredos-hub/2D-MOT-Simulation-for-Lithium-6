@@ -135,6 +135,12 @@ class MagneticField(Protocol):
     -> (B, |B|) for plots; it is not part of this interface.
     """
 
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at the point (x, y, z) in m."""
+        ...
+
     def calculate_magnetic_field(
         self, simulation_atoms: ECSAtoms, atom_id: int
     ) -> None:

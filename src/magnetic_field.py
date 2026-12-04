@@ -15,6 +15,20 @@ _B_FINE = 1.25e-3  # 0.5 T/m × 2.5 mm
 _B_MID = 5.0e-3  # 0.5 T/m × 10 mm
 _B_COARSE = 1.0e-2  # 0.5 T/m × 20 mm
 
+
+@njit
+def _update_atom_field(field, atoms: ECSAtoms, atom_id: int) -> None:
+    """Write field.field_at(atom position) and its norm into one atom."""
+    p = atoms.positions
+    bx, by, bz = field.field_at(p[atom_id, 0], p[atom_id, 1], p[atom_id, 2])
+    atoms.magnetic_field_vectors[atom_id, 0] = bx
+    atoms.magnetic_field_vectors[atom_id, 1] = by
+    atoms.magnetic_field_vectors[atom_id, 2] = bz
+    atoms.magnetic_field_strength[atom_id] = math.sqrt(
+        bx * bx + by * by + bz * bz
+    )
+
+
 # Ideal Quadrupole Magnetic Field Class
 
 quadrupole_spec = [("gradient", float64), ("offset", float64[:])]
@@ -36,15 +50,21 @@ class IdealQuadrupoleField:
         self.gradient = gradient
         self.offset = offset
 
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at one point: B = gradient * (y, x, 0) about the offset."""
+        bx = self.gradient * (y - self.offset[1])
+        by = self.gradient * (x - self.offset[0])
+        return bx, by, 0.0
+
     def calculate_magnetic_field(
         self,
         simulation_atoms: ECSAtoms,
         atom_id: int,
     ) -> None:
-        """Update the atoms' field vector using the ideal-quadrupole formula."""
-        calculate_ideal_quadrupole_field(
-            self.gradient, self.offset, simulation_atoms, atom_id
-        )
+        """Write B (T) and |B| of one atom in place."""
+        _update_atom_field(self, simulation_atoms, atom_id)
 
     def field_at_positions(
         self,
@@ -163,19 +183,22 @@ class ZeemanField:
 
     # Method to calculate the magnetic field strength for selected atoms.
 
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at one point: slower profile along +y in By, 0 beyond."""
+        if y < self.slower_length:
+            by = self.B_0 * np.sqrt(1.0 - y / self.slower_length) + self.B_bias
+            return 0.0, by, 0.0
+        return 0.0, 0.0, 0.0
+
     def calculate_magnetic_field(
         self,
         simulation_atoms: ECSAtoms,
         atom_id: int,
     ) -> None:
-        """Update the magnetic field strength for the given atoms."""
-        calculate_zeeman_field(
-            self.B_0,
-            self.slower_length,
-            simulation_atoms,
-            atom_id,
-            self.B_bias,
-        )
+        """Write B (T) and |B| of one atom in place."""
+        _update_atom_field(self, simulation_atoms, atom_id)
 
     def calculate_max_step_length(
         self,
@@ -291,20 +314,48 @@ class DipoleBarMagneticField:
         orient_unit = orientation / norm_orient
         self.dipole_moment_vectors[idx] = orient_unit * (magnetization * vol)
 
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at one point, superposed point dipoles."""
+        Bx = 0.0
+        By = 0.0
+        Bz = 0.0
+        for d in range(self.n_dipoles):
+            dx = x - self.positions[d, 0]
+            dy = y - self.positions[d, 1]
+            dz = z - self.positions[d, 2]
+
+            r2 = dx * dx + dy * dy + dz * dz
+            if r2 < 1e-24:
+                continue
+
+            inv_r = 1.0 / math.sqrt(r2)
+            inv_r3 = inv_r * inv_r * inv_r
+
+            ux = dx * inv_r
+            uy = dy * inv_r
+            uz = dz * inv_r
+
+            mx = self.dipole_moment_vectors[d, 0]
+            my = self.dipole_moment_vectors[d, 1]
+            mz = self.dipole_moment_vectors[d, 2]
+
+            m_dot_u = mx * ux + my * uy + mz * uz
+            factor = self.mu0_over_4pi * inv_r3
+
+            Bx += factor * (3.0 * ux * m_dot_u - mx)
+            By += factor * (3.0 * uy * m_dot_u - my)
+            Bz += factor * (3.0 * uz * m_dot_u - mz)
+        return Bx, By, Bz
+
     def calculate_magnetic_field(
         self,
         simulation_atoms: ECSAtoms,
         atom_id: int,
     ) -> None:
-        """Update each atom's field vector and magnitude from the bar dipoles."""
-        calculate_bar_dipole_field(
-            self.n_dipoles,
-            self.positions,
-            self.dipole_moment_vectors,
-            self.mu0_over_4pi,
-            simulation_atoms,
-            atom_id,
-        )
+        """Write B (T) and |B| of one atom in place."""
+        _update_atom_field(self, simulation_atoms, atom_id)
 
     def calculate_max_step_length(
         self,
@@ -415,22 +466,29 @@ class CuboidBarMagneticField:
         sign = 1.0 if orientation[axis] >= 0.0 else -1.0
         self.mag_signed[idx] = sign * magnetization
 
-    def calculate_magnetic_field(
-        self,
-        simulation_atoms: ECSAtoms,
-        atom_id: int,
-    ) -> None:
-        """Update one atom's field vector and magnitude (Tesla), written in place."""
-        calculate_cuboid_bar_field(
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at one point, exact cuboid-bar closed form."""
+        return _cuboid_field_one_point(
             self.n_bars,
             self.positions,
             self.half_extents,
             self.mag_axis,
             self.mag_signed,
             self.mu0_over_4pi,
-            simulation_atoms,
-            atom_id,
+            x,
+            y,
+            z,
         )
+
+    def calculate_magnetic_field(
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
+    ) -> None:
+        """Write B (T) and |B| of one atom in place."""
+        _update_atom_field(self, simulation_atoms, atom_id)
 
     def field_at_positions(
         self,
@@ -582,13 +640,11 @@ class GridFieldModel:
         self.bar_mag_signed = bar_mag_signed
         self.mu0_over_4pi = 1e-7
 
-    def calculate_magnetic_field(
-        self,
-        simulation_atoms: ECSAtoms,
-        atom_id: int,
-    ) -> None:
-        """Update one atom's field vector and magnitude (Tesla), in place."""
-        calculate_grid_field(
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at one point: trilinear grid, analytic fallback outside."""
+        return _grid_field_one_point(
             self.x_axis,
             self.y_axis,
             self.z_axis,
@@ -610,9 +666,18 @@ class GridFieldModel:
             self.bar_mag_axis,
             self.bar_mag_signed,
             self.mu0_over_4pi,
-            simulation_atoms,
-            atom_id,
+            x,
+            y,
+            z,
         )
+
+    def calculate_magnetic_field(
+        self,
+        simulation_atoms: ECSAtoms,
+        atom_id: int,
+    ) -> None:
+        """Write B (T) and |B| of one atom in place."""
+        _update_atom_field(self, simulation_atoms, atom_id)
 
     def field_at_positions(
         self,
@@ -760,25 +825,28 @@ class EllipticalMagneticField:
         self.offset = offset
         self.theta = theta / 180.0 * math.pi
 
+    def field_at(
+        self, x: float, y: float, z: float
+    ) -> tuple[float, float, float]:
+        """B (T) at one point, tilted elliptical quadrupole."""
+        c = math.cos(self.theta)
+        s = math.sin(self.theta)
+        xr = x - self.offset[0]
+        yr = y - self.offset[1]
+        zr = z - self.offset[2]
+        # principal frame (R^T (r - offset)), diagonal field, rotate back
+        Bx_p = self.g_x * (c * xr + s * yr)
+        By_p = self.g_y * (-s * xr + c * yr)
+        Bz_p = self.g_z * zr
+        return c * Bx_p - s * By_p, s * Bx_p + c * By_p, Bz_p
+
     def calculate_magnetic_field(
         self,
         simulation_atoms: ECSAtoms,
         atom_id: int,
     ) -> None:
-        """Update the atoms' field vectors using the elliptical model.
-
-        Writes magnetic_field_vectors (and strength if present) following the
-        tilted, elliptical quadrupole model.
-        """
-        calculate_elliptical_field(
-            self.g_x,
-            self.g_y,
-            self.g_z,
-            self.offset,
-            self.theta,
-            simulation_atoms,
-            atom_id,
-        )
+        """Write B (T) and |B| of one atom in place."""
+        _update_atom_field(self, simulation_atoms, atom_id)
 
     def field_at_positions(
         self,
@@ -865,23 +933,6 @@ class EllipticalMagneticField:
 
 
 @njit
-def calculate_zeeman_field(
-    B_0: float,
-    slower_length: float,
-    simulation_atoms: ECSAtoms,
-    atom_id: int,
-    B_bias: float,
-) -> None:
-    """Compute the Zeeman magnetic field strength for selected atoms."""
-    y = simulation_atoms.positions[atom_id, 1]
-    field_strength = np.where(
-        y < slower_length, B_0 * np.sqrt(1.0 - y / slower_length) + B_bias, 0.0
-    )
-    simulation_atoms.magnetic_field_strength[atom_id] = field_strength
-    simulation_atoms.magnetic_field_vectors[atom_id, 1] = field_strength
-
-
-@njit
 def calculate_zeeman_max_step_length(
     simulation_atoms: ECSAtoms,
     atom_id: int,
@@ -937,78 +988,6 @@ def calculate_zeeman_mean_free_path(
 ) -> float:
     """Mean free path along the slower (y) axis between excitations, in m."""
     return mean_excitation_time * atom_velocity[1]
-
-
-@njit
-def calculate_ideal_quadrupole_field(
-    gradient: float,
-    offset: F64Array,
-    simulation_atoms: ECSAtoms,
-    atom_id: int,
-) -> None:
-    """Compute the ideal quadrupole magnetic field for selected atoms."""
-    x = simulation_atoms.positions[atom_id, 0] - offset[0]
-    y = simulation_atoms.positions[atom_id, 1] - offset[1]
-    B_x = gradient * y
-    B_y = gradient * x
-    B_z = 0
-    simulation_atoms.magnetic_field_vectors[atom_id, 0] = B_x
-    simulation_atoms.magnetic_field_vectors[atom_id, 1] = B_y
-    simulation_atoms.magnetic_field_vectors[atom_id, 2] = B_z
-
-    simulation_atoms.magnetic_field_strength[atom_id] = math.sqrt(
-        B_x**2 + B_y**2 + B_z**2
-    )
-
-
-@njit
-def calculate_bar_dipole_field(
-    n_dipoles: int,
-    positions: F64Array,
-    dipole_moment_vectors: F64Array,
-    mu0_over_4pi: float,
-    atoms: ECSAtoms,
-    atom_id: int,
-) -> None:
-    """Superpose the field of all bar dipoles at one atom, written in place."""
-    rx, ry, rz = atoms.positions[atom_id]
-
-    Bx = 0.0
-    By = 0.0
-    Bz = 0.0
-
-    for d in range(n_dipoles):
-        px, py, pz = positions[d]
-        dx = rx - px
-        dy = ry - py
-        dz = rz - pz
-
-        r2 = dx * dx + dy * dy + dz * dz
-        if r2 < 1e-24:
-            continue
-
-        inv_r = 1.0 / math.sqrt(r2)
-        inv_r3 = inv_r * inv_r * inv_r
-
-        ux = dx * inv_r
-        uy = dy * inv_r
-        uz = dz * inv_r
-
-        mx, my, mz = dipole_moment_vectors[d]
-
-        m_dot_u = mx * ux + my * uy + mz * uz
-        factor = mu0_over_4pi * inv_r3
-
-        Bx += factor * (3.0 * ux * m_dot_u - mx)
-        By += factor * (3.0 * uy * m_dot_u - my)
-        Bz += factor * (3.0 * uz * m_dot_u - mz)
-
-    atoms.magnetic_field_vectors[atom_id, 0] = Bx
-    atoms.magnetic_field_vectors[atom_id, 1] = By
-    atoms.magnetic_field_vectors[atom_id, 2] = Bz
-    atoms.magnetic_field_strength[atom_id] = math.sqrt(
-        Bx * Bx + By * By + Bz * Bz
-    )
 
 
 # Small denominator guard for the cuboid log terms (mirrors the r2<1e-24 dipole
@@ -1089,38 +1068,6 @@ def _cuboid_field_one_point(
         By += pref * sy
         Bz += pref * sz
     return Bx, By, Bz
-
-
-@njit
-def calculate_cuboid_bar_field(
-    n_bars: int,
-    positions: F64Array,
-    half_extents: F64Array,
-    mag_axis: I32Array,
-    mag_signed: F64Array,
-    mu0_over_4pi: float,
-    atoms: ECSAtoms,
-    atom_id: int,
-) -> None:
-    """Write the exact cuboid-bar field (Tesla) into one atom, in place."""
-    rx, ry, rz = atoms.positions[atom_id]
-    Bx, By, Bz = _cuboid_field_one_point(
-        n_bars,
-        positions,
-        half_extents,
-        mag_axis,
-        mag_signed,
-        mu0_over_4pi,
-        rx,
-        ry,
-        rz,
-    )
-    atoms.magnetic_field_vectors[atom_id, 0] = Bx
-    atoms.magnetic_field_vectors[atom_id, 1] = By
-    atoms.magnetic_field_vectors[atom_id, 2] = Bz
-    atoms.magnetic_field_strength[atom_id] = math.sqrt(
-        Bx * Bx + By * By + Bz * Bz
-    )
 
 
 @njit
@@ -1215,68 +1162,6 @@ def _grid_field_one_point(
     return bx, by, bz
 
 
-@njit
-def calculate_grid_field(
-    x_axis: F64Array,
-    y_axis: F64Array,
-    z_axis: F64Array,
-    Bx: F64Array,
-    By: F64Array,
-    Bz: F64Array,
-    x0: float,
-    dx: float,
-    nx: int,
-    y0: float,
-    dy: float,
-    ny: int,
-    z0: float,
-    dz: float,
-    nz: int,
-    n_bars: int,
-    bar_positions: F64Array,
-    bar_half_extents: F64Array,
-    bar_mag_axis: I32Array,
-    bar_mag_signed: F64Array,
-    mu0_over_4pi: float,
-    atoms: ECSAtoms,
-    atom_id: int,
-) -> None:
-    """Write the interpolated (or fallback) field (Tesla) into one atom, in place."""
-    rx, ry, rz = atoms.positions[atom_id]
-    bx, by, bz = _grid_field_one_point(
-        x_axis,
-        y_axis,
-        z_axis,
-        Bx,
-        By,
-        Bz,
-        x0,
-        dx,
-        nx,
-        y0,
-        dy,
-        ny,
-        z0,
-        dz,
-        nz,
-        n_bars,
-        bar_positions,
-        bar_half_extents,
-        bar_mag_axis,
-        bar_mag_signed,
-        mu0_over_4pi,
-        rx,
-        ry,
-        rz,
-    )
-    atoms.magnetic_field_vectors[atom_id, 0] = bx
-    atoms.magnetic_field_vectors[atom_id, 1] = by
-    atoms.magnetic_field_vectors[atom_id, 2] = bz
-    atoms.magnetic_field_strength[atom_id] = math.sqrt(
-        bx * bx + by * by + bz * bz
-    )
-
-
 # HELPER: rotation matrix for theta
 @njit(cache=True)
 def _rot2(theta: float) -> F64Array:
@@ -1288,62 +1173,6 @@ def _rot2(theta: float) -> F64Array:
     R[1, 0] = s
     R[1, 1] = c
     return R
-
-
-# CORE KERNEL: compute B at given atom ids, in-place on simulation_atoms
-# Expects simulation_atoms to expose:
-#   positions: (N,3)
-#   magnetic_field_vectors: (N,3)
-#   magnetic_field_strength: (N,)   (if present; optional but common)
-
-
-@njit
-def calculate_elliptical_field(
-    g_x: float,
-    g_y: float,
-    g_z: float,
-    offset: F64Array,
-    theta: float,
-    simulation_atoms: ECSAtoms,
-    atom_id: int,
-) -> None:
-    """Compute the elliptical (tilted) quadrupole field for one atom, in place.
-
-    theta is in radians. Principal-frame (diagonal) form:
-    Bx' = g_x * x', By' = g_y * y', Bz' = g_z * z'.
-    """
-    c = math.cos(theta)
-    s = math.sin(theta)
-
-    # For each requested atom, compute field and assign
-
-    i = atom_id
-    x = simulation_atoms.positions[i, 0] - offset[0]
-    y = simulation_atoms.positions[i, 1] - offset[1]
-    z = simulation_atoms.positions[i, 2] - offset[2]
-
-    # principal-frame coordinates (R^T * (r - offset))
-    xprime = c * x + s * y
-    yprime = -s * x + c * y
-
-    # principal-frame (diagonal) field
-    Bx_p = g_x * xprime
-    By_p = g_y * yprime
-    Bz_p = g_z * z
-
-    # rotate back: B = R * B'
-    B_x = c * Bx_p - s * By_p
-    B_y = s * Bx_p + c * By_p
-    B_z = Bz_p
-
-    simulation_atoms.magnetic_field_vectors[i, 0] = B_x
-    simulation_atoms.magnetic_field_vectors[i, 1] = B_y
-    simulation_atoms.magnetic_field_vectors[i, 2] = B_z
-
-    # store strength
-    simulation_atoms.magnetic_field_strength[i] = math.sqrt(
-        B_x * B_x + B_y * B_y + B_z * B_z
-    )
 
 
 # Plotting Functions

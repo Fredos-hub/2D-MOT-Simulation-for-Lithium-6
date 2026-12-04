@@ -106,6 +106,17 @@ def absorption_and_emission_default_timestep(
     n_lasers = lasers.n_lasers
     laser_handedness = lasers.handedness
     wave_vectors = lasers.wave_vectors
+    # Laser parameters as plain arrays, read by scalar index in the prange: a
+    # jitclass attribute read or row view per laser and sub-step is an atomic
+    # refcount update on memory shared by all threads (LB-2026-12-04-02).
+    laser_origins = lasers.origins
+    laser_directions = lasers.normalized_directions
+    laser_waists = lasers.beam_waists
+    laser_wavelengths = lasers.beam_wavelengths
+    laser_intensities = lasers.initial_intensities
+    laser_refractive_indices = lasers.refractive_indices
+    laser_frequencies = lasers.beam_frequencies
+    laser_detunings = lasers.detunings
     transition_frequency = simulation_atoms.transition_frequency
     natural_linewidth = simulation_atoms.natural_linewidth
     atom_mass = simulation_atoms.mass
@@ -174,7 +185,19 @@ def absorption_and_emission_default_timestep(
             bx0 = b_vec_arr[atom_id, 0]
             by0 = b_vec_arr[atom_id, 1]
             bz0 = b_vec_arr[atom_id, 2]
-            magnetic_field.calculate_magnetic_field(simulation_atoms, atom_id)
+            # Field from scalar positions: passing the atoms jitclass into the
+            # field model costs shared-refcount contention (LB-2026-12-04-04).
+            fbx, fby, fbz = magnetic_field.field_at(
+                positions_arr[atom_id, 0],
+                positions_arr[atom_id, 1],
+                positions_arr[atom_id, 2],
+            )
+            b_vec_arr[atom_id, 0] = fbx
+            b_vec_arr[atom_id, 1] = fby
+            b_vec_arr[atom_id, 2] = fbz
+            b_norm_arr[atom_id] = math.sqrt(
+                fbx * fbx + fby * fby + fbz * fbz
+            )
             prev_len = max_step_lengths_arr[atom_id]
             if step_cap <= 0.0 or prev_len <= 0.0:
                 # |B| tiers; with step_cap > 0 they only seed a new atom
@@ -219,15 +242,15 @@ def absorption_and_emission_default_timestep(
             # Per-laser geometry + saturation, accumulating total saturation.
             total_saturation_parameter = 0.0
             for j in range(n_lasers):
-                laser_dir = lasers.normalized_directions[j]
                 intensity = beam_intensity_at_position(
                     pos,
-                    lasers.origins[j],
-                    laser_dir,
-                    lasers.beam_waists[j],
-                    lasers.beam_wavelengths[j],
-                    lasers.initial_intensities[j],
-                    lasers.refractive_indices[j],
+                    laser_origins,
+                    laser_directions,
+                    j,
+                    laser_waists[j],
+                    laser_wavelengths[j],
+                    laser_intensities[j],
+                    laser_refractive_indices[j],
                 )
                 intensity_at_position[j] = intensity
 
@@ -242,9 +265,9 @@ def absorption_and_emission_default_timestep(
                         angle_jB = 0.0
                     else:
                         dot = (
-                            b_vec[0] * laser_dir[0]
-                            + b_vec[1] * laser_dir[1]
-                            + b_vec[2] * laser_dir[2]
+                            b_vec[0] * laser_directions[j, 0]
+                            + b_vec[1] * laser_directions[j, 1]
+                            + b_vec[2] * laser_directions[j, 2]
                         )
                         cosval = dot / b_norm
                         if cosval > 1.0:
@@ -266,8 +289,8 @@ def absorption_and_emission_default_timestep(
                     relative_intensity_per_polarization[j, 2] = relI2
 
                     doppler_j = doppler_shifts[j]
-                    laser_freq_j = lasers.beam_frequencies[j]
-                    detuning_j = lasers.detunings[j]
+                    laser_freq_j = laser_frequencies[j]
+                    detuning_j = laser_detunings[j]
 
                     for ex in range(n_excited_states):
                         for pol in range(3):
@@ -428,10 +451,12 @@ def absorption_and_emission_default_timestep(
 
                 abs_coef = scc.hbar / atom_mass
                 em_coef = (scc.h * transition_frequency) / (scc.c * atom_mass)
-                wv = wave_vectors[idx_laser]
-                velocities_arr[atom_id, 0] += abs_coef * wv[0] + em_coef * em_x
-                velocities_arr[atom_id, 1] += abs_coef * wv[1] + em_coef * em_y
-                velocities_arr[atom_id, 2] += abs_coef * wv[2] + em_coef * em_z
+                wvx = wave_vectors[idx_laser, 0]
+                wvy = wave_vectors[idx_laser, 1]
+                wvz = wave_vectors[idx_laser, 2]
+                velocities_arr[atom_id, 0] += abs_coef * wvx + em_coef * em_x
+                velocities_arr[atom_id, 1] += abs_coef * wvy + em_coef * em_y
+                velocities_arr[atom_id, 2] += abs_coef * wvz + em_coef * em_z
 
                 continue
             else:
@@ -457,27 +482,28 @@ def absorption_and_emission_default_timestep(
 @njit
 def beam_intensity_at_position(
     atom_position: F64Array,
-    laser_origin: F64Array,
-    laser_direction: F64Array,
+    laser_origins: F64Array,
+    laser_directions: F64Array,
+    j: int,
     beam_waist: float,
     beam_wavelength: float,
     initial_intensity: float,
     refractive_index: float,
 ) -> float:
-    """Calculate the beam intensity at the given atom position for a Gaussian beam.
+    """Intensity of Gaussian beam j (row of origins/directions) at the atom.
 
     Uses the identity radial² = |diff|² − axial² so we never materialise the
     cross product or call sqrt for the radial component, and we keep width²
     instead of width to skip another sqrt.
     """
-    dx = atom_position[0] - laser_origin[0]
-    dy = atom_position[1] - laser_origin[1]
-    dz = atom_position[2] - laser_origin[2]
+    dx = atom_position[0] - laser_origins[j, 0]
+    dy = atom_position[1] - laser_origins[j, 1]
+    dz = atom_position[2] - laser_origins[j, 2]
 
     axial_distance = (
-        dx * laser_direction[0]
-        + dy * laser_direction[1]
-        + dz * laser_direction[2]
+        dx * laser_directions[j, 0]
+        + dy * laser_directions[j, 1]
+        + dz * laser_directions[j, 2]
     )
 
     diff_sq = dx * dx + dy * dy + dz * dz
