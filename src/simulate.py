@@ -3,7 +3,7 @@
 from collections.abc import Callable
 
 import numpy as np
-from numba import get_num_threads, njit
+from numba import get_num_threads, njit, parallel_chunksize
 
 from src.absorption_and_emission_process import (
     absorption_and_emission_default_timestep,
@@ -18,6 +18,11 @@ from util.simulation_typing import (
     LightAtomInteraction,
     MagneticField,
 )
+
+# prange chunk size of the physics kernel: dynamic chunks of 8 atoms balance
+# the threads on hybrid CPUs (x1.16 at ~5k alive atoms, x1.01-1.07 at ~20k,
+# never slower; LB-2026-12-04-07/08). 0 = Numba's static split.
+PARALLEL_CHUNKSIZE = 8
 
 
 class Simulation:
@@ -191,19 +196,20 @@ class Simulation:
         self.lasers.initial_intensities[:] = self._base_intensities * f
 
         # 3) Do physics
-        absorption_and_emission_default_timestep(
-            atom_ids=alive_ids,
-            simulation_atoms=self.simulation_atoms,
-            simulation_interaction=self.simulation_interaction,
-            magnetic_field=self.magnetic_field,
-            lasers=self.lasers,
-            excitation_counter=self.excitation_counter,
-            default_timestep=self.default_timestep,
-            excitation_hist=self.excitation_hist,
-            substep_counter=self.substep_counter,
-            step_cap=self.step_cap,
-            step_max=self.step_max,
-        )
+        with parallel_chunksize(PARALLEL_CHUNKSIZE):
+            absorption_and_emission_default_timestep(
+                atom_ids=alive_ids,
+                simulation_atoms=self.simulation_atoms,
+                simulation_interaction=self.simulation_interaction,
+                magnetic_field=self.magnetic_field,
+                lasers=self.lasers,
+                excitation_counter=self.excitation_counter,
+                default_timestep=self.default_timestep,
+                excitation_hist=self.excitation_hist,
+                substep_counter=self.substep_counter,
+                step_cap=self.step_cap,
+                step_max=self.step_max,
+            )
 
         # 5) Advance the step counter
         self.current_step = i + 1
