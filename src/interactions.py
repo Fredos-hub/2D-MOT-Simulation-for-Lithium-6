@@ -7,8 +7,10 @@ from numba.experimental import jitclass
 
 import src.interaction_wrappers.common as common
 import src.interaction_wrappers.diagonalizer_wrappers as diw
+import src.interaction_wrappers.exact_level_wrappers as exact_lw
 import src.interaction_wrappers.eighteen_level_wrappers as elw
 import src.interaction_wrappers.four_level_wrappers as flw
+import src.interaction_wrappers.level_table_wrappers as table_lw
 import src.interaction_wrappers.simple_eighteen_level_wrappers as simple_elw
 import src.interaction_wrappers.six_level_wrappers as slw
 from util.simulation_typing import F64Array
@@ -377,6 +379,191 @@ class Lithium18LevelInteraction:
             ES=excited_state,
             pol=polarization,
             B=magnetic_field_strength,
+        )
+
+
+@jitclass(eighteen_level_spec)
+class Lithium18LevelExactInteraction:
+    """Li-6 D2, 6 ground / 12 excited states, exact line positions and
+    strengths from m_F blocks (exact_level_wrappers) instead of the Eureqa
+    fits. Interface and conventions as Lithium18LevelInteraction.
+    """
+
+    def __init__(self) -> None:
+        self.number_of_ground_states = 6
+        self.number_of_excited_states = 12
+
+    def calculate_transition_frequency_shift(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Line position in Hz (polarization-independent)."""
+        return exact_lw.shift(
+            ground_state, excited_state, magnetic_field_strength
+        )
+
+    def calculate_rate(
+        self,
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
+        common._calculate_excitation_rate(
+            saturation_parameters=saturation_parameters,
+            total_saturation_parameter=total_saturation_parameter,
+            natural_linewidth=natural_linewidth,
+            excitation_rates=excitation_rates,
+        )
+
+    def calculate_transition_strength(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return exact_lw.strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
+        )
+
+    def saturation_from_strength(
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
+        return common._calculate_saturation_parameter(
+            effective_transition_frequency=effective_transition_frequency,
+            doppler_shift=doppler_shift,
+            laser_beam_frequency=laser_beam_frequency,
+            detuning=detuning,
+            transition_strength=transition_strength,
+            laser_intensity=laser_intensity,
+            natural_linewidth=natural_linewidth,
+        )
+
+    def calculate_branching_ratio(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Decay weight = exact transition strength."""
+        return exact_lw.strength(
+            polarization, ground_state, excited_state,
+            magnetic_field_strength,
+        )
+
+
+@jitclass(eighteen_level_spec)
+class Lithium18LevelTableInteraction:
+    """Li-6 D2, 6 ground / 12 excited states, exact m_F-block levels
+    tabulated in sqrt(B) (level_table_wrappers): <= 5.6e-5 Gamma / 2e-5
+    strength from Lithium18LevelExactInteraction at fit speed. Interface
+    and conventions as Lithium18LevelInteraction.
+    """
+
+    def __init__(self) -> None:
+        self.number_of_ground_states = 6
+        self.number_of_excited_states = 12
+
+    def calculate_transition_frequency_shift(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Line position in Hz (polarization-independent)."""
+        return table_lw.shift(
+            ground_state, excited_state, magnetic_field_strength
+        )
+
+    def calculate_rate(
+        self,
+        saturation_parameters: F64Array,
+        total_saturation_parameter: float,
+        natural_linewidth: float,
+        excitation_rates: F64Array,
+    ) -> None:
+        common._calculate_excitation_rate(
+            saturation_parameters=saturation_parameters,
+            total_saturation_parameter=total_saturation_parameter,
+            natural_linewidth=natural_linewidth,
+            excitation_rates=excitation_rates,
+        )
+
+    def calculate_transition_strength(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Line strength |CG|^2 (laser-independent, looked up once per
+        substep by the kernel)."""
+        return table_lw.strength(
+            polarization, ground_state, excited_state, magnetic_field_strength
+        )
+
+    def saturation_from_strength(
+        self,
+        transition_strength: float,
+        effective_transition_frequency: float,
+        doppler_shift: float,
+        laser_beam_frequency: float,
+        detuning: float,
+        laser_intensity: float,
+        natural_linewidth: float,
+    ) -> float:
+        """Saturation parameter of one laser on one line (called per laser
+        by the kernel).
+
+        transition_strength: |CG|^2 from calculate_transition_strength.
+        effective_transition_frequency: Zeeman-shifted line, Hz.
+        doppler_shift, detuning: rad/s. laser_beam_frequency: Hz.
+        laser_intensity: W/m^2 in this polarization. natural_linewidth: rad/s.
+        """
+        return common._calculate_saturation_parameter(
+            effective_transition_frequency=effective_transition_frequency,
+            doppler_shift=doppler_shift,
+            laser_beam_frequency=laser_beam_frequency,
+            detuning=detuning,
+            transition_strength=transition_strength,
+            laser_intensity=laser_intensity,
+            natural_linewidth=natural_linewidth,
+        )
+
+    def calculate_branching_ratio(
+        self,
+        polarization: int,
+        ground_state: int,
+        excited_state: int,
+        magnetic_field_strength: float,
+    ) -> float:
+        """Decay weight = tabulated transition strength."""
+        return table_lw.strength(
+            polarization, ground_state, excited_state,
+            magnetic_field_strength,
         )
 
 

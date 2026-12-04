@@ -50,6 +50,8 @@ def _table():
 MODELS = {
     "6level": interactions.Lithium6LevelInteraction,
     "18level": interactions.Lithium18LevelInteraction,
+    "18exact": interactions.Lithium18LevelExactInteraction,
+    "18table": interactions.Lithium18LevelTableInteraction,
     "diagonalizer": interactions.Lithium6DiagonalizerInteraction,
     "table": _table,
     "4level": interactions.Lithium4LevelInteraction,
