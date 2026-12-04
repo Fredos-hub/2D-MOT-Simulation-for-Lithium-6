@@ -4,7 +4,9 @@ import math
 
 import numpy as np
 import scipy.constants as scc
-from numba import get_num_threads, get_thread_id, njit, prange
+from numba import get_num_threads, get_thread_id, njit, prange, uint64
+
+from src.rng import keyed_uniform
 
 from util.simulation_typing import (
     ECSAtoms,
@@ -62,6 +64,8 @@ def absorption_and_emission_default_timestep(
     magnetic_field: MagneticField,
     excitation_counter: I64Array,
     default_timestep: float,
+    kernel_seed: np.uint64,
+    step: np.uint64,
     excitation_hist: I64Array | None = None,
     substep_counter: I64Array | None = None,
     step_cap: float = 0.0,
@@ -89,6 +93,10 @@ def absorption_and_emission_default_timestep(
         Per-atom scattering-event counter, incremented in place.
     default_timestep : float
         Length of the step, in s.
+    kernel_seed : np.uint64
+        RNG key from the run's random_seed (src/rng.py).
+    step : np.uint64
+        Step index, RNG counter: every draw = f(kernel_seed, atom, step, draw).
     excitation_hist : ndarray, optional
         Optional per-event histogram buffer.
     substep_counter : ndarray, optional
@@ -160,10 +168,14 @@ def absorption_and_emission_default_timestep(
     work_branch = np.empty(
         (nthreads, n_excited_states, n_ground_states, 3), dtype=np.float64
     )
+    work_hist = np.zeros((nthreads, n_ground_states, 3), dtype=np.int64)
 
     for idx in prange(atom_ids.size):
         atom_id = atom_ids[idx]
         tid = get_thread_id()
+        # keyed RNG: draw counter and Philox block, fresh per atom-step
+        draw = 0
+        block = (uint64(0), uint64(0), uint64(0), uint64(0))
 
         # local references into per-thread workspace
         intensity_at_position = work_intensity[tid]
@@ -367,7 +379,11 @@ def absorption_and_emission_default_timestep(
             if has_pending:
                 tau = pending_tau
             else:
-                tau = -math.log(np.random.random())
+                ku, block = keyed_uniform(
+                    kernel_seed, atom_id, step, draw, block
+                )
+                draw += 1
+                tau = -math.log(1.0 - ku)
 
             t_event = tau / total_excitation_rate
 
@@ -411,13 +427,17 @@ def absorption_and_emission_default_timestep(
                 pending_tau_arr[atom_id] = 0.0
 
                 # fast flattened selection over the same excitation_rates buffer
+                ku, block = keyed_uniform(
+                    kernel_seed, atom_id, step, draw, block
+                )
+                draw += 1
                 idx_laser, atom_excited_state, exciting_polarization = (
                     determine_exciting_laser_flat(
-                        excitation_rates, total_excitation_rate
+                        excitation_rates, total_excitation_rate, ku
                     )
                 )
 
-                excitation_hist[atom_ground_state, exciting_polarization] += 1
+                work_hist[tid, atom_ground_state, exciting_polarization] += 1
 
                 # compute branching ratios for selected excited state
                 for gs in range(n_ground_states):
@@ -432,16 +452,25 @@ def absorption_and_emission_default_timestep(
                         )
 
                 # deexcite
+                ku, block = keyed_uniform(
+                    kernel_seed, atom_id, step, draw, block
+                )
+                draw += 1
                 new_ground, emitted_pol = determine_deexcitation_transition(
-                    branching_probs=branching_ratios[atom_excited_state]
+                    branching_ratios[atom_excited_state], ku
                 )
                 groundstates_arr[atom_id] = new_ground
 
                 # Recoil — combined absorption + spontaneous emission. Sampling
                 # of the spontaneous-emission unit vector is inlined to avoid
                 # the 3-array allocation `random_angle_in_sphere` would do.
-                u = np.random.random()
-                v = np.random.random()
+                u, block = keyed_uniform(
+                    kernel_seed, atom_id, step, draw, block
+                )
+                v, block = keyed_uniform(
+                    kernel_seed, atom_id, step, draw + 1, block
+                )
+                draw += 2
                 ct = 2.0 * u - 1.0
                 st = math.sqrt(1.0 - ct * ct)
                 phi = 2.0 * math.pi * v
@@ -475,6 +504,12 @@ def absorption_and_emission_default_timestep(
                 accumulated_times[idx] = default_timestep
 
         # end while for atom
+
+    # per-thread histograms: a shared += in the prange lost ~0.2 % of counts
+    for t in range(nthreads):
+        for gs in range(n_ground_states):
+            for pol in range(3):
+                excitation_hist[gs, pol] += work_hist[t, gs, pol]
 
     return
 
@@ -523,18 +558,20 @@ def beam_intensity_at_position(
 def determine_exciting_laser_flat(
     excitation_rates: F64Array,
     total_excitation_rate: float,
+    u: float,
 ) -> tuple[int, int, int]:
     """Sample which (laser, excited_state, polarization) excites an atom.
 
     Draws from the flattened excitation-rate array proportional to rate;
-    assumes total_excitation_rate > 0.
+    assumes total_excitation_rate > 0. ``u`` is a uniform random number in
+    [0, 1).
 
     Returns
     -------
     tuple of int
         (laser_index, excited_state, polarization).
     """
-    r = np.random.random() * total_excitation_rate
+    r = u * total_excitation_rate
     cum = 0.0
     n_lasers = excitation_rates.shape[0]
     n_excited = excitation_rates.shape[1]
@@ -552,6 +589,7 @@ def determine_exciting_laser_flat(
 @njit
 def determine_deexcitation_transition(
     branching_probs: F64Array,
+    u: float,
 ) -> tuple[int, int]:
     """Determine the spontaneous decay transition based on branching probabilities.
 
@@ -561,6 +599,8 @@ def determine_deexcitation_transition(
         A 2D array of shape (n_ground_states, 3) representing the probabilities
         for spontaneous emission from a given excited state into each ground state
         and polarization channel.
+    u : float
+        Uniform random number in [0, 1).
 
     Returns
     -------
@@ -572,7 +612,7 @@ def determine_deexcitation_transition(
     if total == 0.0:
         raise ValueError("Branching probabilities are all zero.")
 
-    rnd = np.random.uniform() * total
+    rnd = u * total
     cumulative = 0.0
 
     for g in range(branching_probs.shape[0]):

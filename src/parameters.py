@@ -569,6 +569,7 @@ class Parameters:
                 laser_modulation=self._laser_modulation_index(),
                 step_cap=self.substep_field_cap,
                 step_max=self.substep_max_length,
+                random_seed=self.seed,
             )
         except Exception as exc:
             msg = f"Failed to construct Simulation: {exc}"
