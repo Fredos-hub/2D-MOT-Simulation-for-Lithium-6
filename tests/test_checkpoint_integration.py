@@ -34,7 +34,7 @@ def _tiny_config():
     d["Atoms"]["number"] = 5
     d["Atoms"]["randomize_ground_state"] = False
     d["Atoms"]["ground_state"] = 0
-    d["Simulation"]["interaction"] = "Lithium4LevelInteraction"
+    d["Simulation"]["interaction"] = "Lithium6LevelInteraction"  # 4-level scatters nothing
     d["Simulation"]["simulated_time"] = 0.1  # ms -> ~10 steps at default_time_step 10us
     return d
 
@@ -154,27 +154,19 @@ def test_resume_appends_without_duplicates(tiny_input, isolated_results):
     assert max(int(r[0]) for r in rows_after) > max_step_before, "resume did not advance past the checkpoint"
 
 
-def test_resume_statistically_consistent_not_bit_identical(tiny_input, isolated_results):
-    """Resumed run agrees statistically with an uninterrupted run (D-04/D-05), not bit-for-bit."""
+def test_resume_bit_identical(tiny_input, isolated_results):
+    """Resumed run reproduces the uninterrupted run exactly (keyed kernel RNG, src/rng.py)."""
     directory, fn = tiny_input
     # (a) uninterrupted full run
     w_full = BatchSimulationWorker(directory, [fn], checkpoint_interval=1e9)
     w_full.run()
-    _, full_rows = _read_rows(os.path.join(w_full.batch_folder, "run_0", "result.csv"))
+    header, full_rows = _read_rows(os.path.join(w_full.batch_folder, "run_0", "result.csv"))
+    k = header.index("excitation_count")
+    assert any(int(r[k]) > 0 for r in full_rows), "no scattering: resume check would be vacuous"
 
     # (b) interrupt + resume to completion
     run0 = _run_with_interrupt(directory, fn, "stop_current")
     BatchSimulationWorker("", [], resume_checkpoint_dir=run0).run()
     _, resumed_rows = _read_rows(os.path.join(run0, "result.csv"))
 
-    # Same atoms participate and both reach the same final step (structural invariants).
-    assert {int(r[1]) for r in full_rows} == {int(r[1]) for r in resumed_rows}
-    full_last = max(int(r[0]) for r in full_rows)
-    resumed_last = max(int(r[0]) for r in resumed_rows)
-    assert full_last == resumed_last
-    # Alive-atom count at the final step agrees within a loose tolerance.
-    full_final = sum(1 for r in full_rows if int(r[0]) == full_last)
-    resumed_final = sum(1 for r in resumed_rows if int(r[0]) == resumed_last)
-    assert abs(full_final - resumed_final) <= 2
-    # D-05: deliberately NO assertion that full_rows == resumed_rows — Numba @njit RNG is not
-    # restorable, so individual trajectories diverge while aggregate statistics are preserved.
+    assert full_rows == resumed_rows

@@ -9,6 +9,7 @@ from src.absorption_and_emission_process import (
     absorption_and_emission_default_timestep,
 )
 from src.modulation import laser_factors
+from src.rng import WARMUP_STEP, kernel_seed
 from util.simulation_typing import (
     ECSAtoms,
     ECSLasers,
@@ -50,6 +51,7 @@ class Simulation:
         laser_modulation: I64Array | None = None,
         step_cap: float = 2e-5,
         step_max: float = 5e-5,
+        random_seed: int = 0,
     ) -> None:
 
         # setup objects
@@ -69,6 +71,8 @@ class Simulation:
         self.step_cap = step_cap
         self.step_max = step_max
         self.voxel_size = voxel_size
+        # kernel RNG key: every draw = f(seed, atom, step, draw), see src/rng.py
+        self.kernel_seed = kernel_seed(random_seed)
 
         # Laser active intervals [t_on, t_off) in global sim time; default always-on.
         # Edges are snapped to step indices so that e.g. t_on = 3*dt is not missed
@@ -130,7 +134,7 @@ class Simulation:
             Polled between steps; if it returns True the warmup raises to
             abort early.
         """
-        for _ in range(2):
+        for k in range(2):
             if stop_callback and stop_callback():
                 raise Exception("Canceled during warmup.")
             self.simulation_atoms.magnetic_field_strength[0] = 0.1
@@ -142,6 +146,8 @@ class Simulation:
                 lasers=self.lasers,
                 excitation_counter=self.excitation_counter,
                 default_timestep=self.default_timestep,
+                kernel_seed=self.kernel_seed,
+                step=WARMUP_STEP + np.uint64(k),
                 excitation_hist=self.excitation_hist,
                 substep_counter=self.substep_counter,
                 step_cap=self.step_cap,
@@ -205,6 +211,8 @@ class Simulation:
                 lasers=self.lasers,
                 excitation_counter=self.excitation_counter,
                 default_timestep=self.default_timestep,
+                kernel_seed=self.kernel_seed,
+                step=np.uint64(i),
                 excitation_hist=self.excitation_hist,
                 substep_counter=self.substep_counter,
                 step_cap=self.step_cap,
