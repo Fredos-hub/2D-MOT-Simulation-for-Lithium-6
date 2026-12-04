@@ -108,6 +108,7 @@ def _style_axis(
 INTERACTION_OPTIONS = [
     "Lithium6LevelInteraction",
     "Lithium18LevelInteraction",
+    "Lithium18LevelTableInteraction",
     "SimpleEighteenLevelInteraction",
     "Lithium4LevelInteraction",
 ]

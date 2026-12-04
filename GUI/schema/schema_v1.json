@@ -359,7 +359,7 @@
     "Simulation": {
       "type": "object",
       "default": {
-        "interaction": "Lithium18LevelInteraction",
+        "interaction": "Lithium18LevelTableInteraction",
         "step_resolution": 1,
         "simulated_time": 4.0,
         "random_seed": 15,
@@ -381,7 +381,7 @@
         "default_time_step"
       ],
       "properties": {
-        "interaction": { "type": "string", "default": "Lithium18LevelInteraction" },
+        "interaction": { "type": "string", "default": "Lithium18LevelTableInteraction" },
         "interaction_table_file": { "type": "string" },
         "step_resolution": { "type": "integer", "minimum": 1, "default": 1 },
         "simulated_time": { "type": "number", "minimum": 0, "default": 4.0 },

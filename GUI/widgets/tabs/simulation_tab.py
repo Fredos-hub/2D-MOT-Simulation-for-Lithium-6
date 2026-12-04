@@ -288,7 +288,7 @@ class SimulationSettingsTab(SettingsTab):
                 interaction = model.safe_get(
                     "Simulation",
                     "interaction",
-                    default="Lithium18LevelInteraction",
+                    default="Lithium18LevelTableInteraction",
                 )
                 if interaction:
                     idx = self.interactionCombo.findText(interaction)
