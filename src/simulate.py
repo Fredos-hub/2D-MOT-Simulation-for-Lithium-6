@@ -8,6 +8,7 @@ from numba import get_num_threads, njit, parallel_chunksize
 from src.absorption_and_emission_process import (
     absorption_and_emission_default_timestep,
 )
+from src.checkpoint import ATOM_ARRAYS
 from src.modulation import laser_factors
 from src.rng import WARMUP_STEP, kernel_seed
 from util.simulation_typing import (
@@ -71,7 +72,7 @@ class Simulation:
         self.step_cap = step_cap
         self.step_max = step_max
         self.voxel_size = voxel_size
-        # kernel RNG key: every draw = f(seed, atom, step, draw), see src/rng.py
+        # kernel RNG key: each draw = f(seed, atom, step, draw), see src/rng.py
         self.kernel_seed = kernel_seed(random_seed)
 
         # Laser active intervals [t_on, t_off) in global sim time; default always-on.
@@ -114,6 +115,10 @@ class Simulation:
             (self.simulation_interaction.number_of_ground_states, 3),
             dtype=np.int64,
         )
+        # per-step diagnostics (excitation_hist.csv, beam_photons.csv): counts
+        # of the last step; excitation_hist above is the run total
+        self.excitation_hist_step = np.zeros_like(self.excitation_hist)
+        self.beam_photons_step = np.zeros(lasers.n_lasers, dtype=np.int64)
 
         # Benchmark instrumentation (plan 04-06): one int64 cell per Numba
         # thread. The kernel increments substep_counter[tid] once per inner
@@ -134,10 +139,15 @@ class Simulation:
             Polled between steps; if it returns True the warmup raises to
             abort early.
         """
+        # warmup moves atom 0 and counts its events: restore both afterwards
+        atoms = self.simulation_atoms
+        saved = {n: getattr(atoms, n)[0:1].copy() for n in ATOM_ARRAYS}
+        saved_count = self.excitation_counter[0]
+        saved_substeps = self.substep_counter.copy()
         for k in range(2):
             if stop_callback and stop_callback():
                 raise Exception("Canceled during warmup.")
-            self.simulation_atoms.magnetic_field_strength[0] = 0.1
+            atoms.magnetic_field_strength[0] = 0.1
             absorption_and_emission_default_timestep(
                 atom_ids=np.array([0], dtype=np.int32),
                 simulation_atoms=self.simulation_atoms,
@@ -148,11 +158,18 @@ class Simulation:
                 default_timestep=self.default_timestep,
                 kernel_seed=self.kernel_seed,
                 step=WARMUP_STEP + np.uint64(k),
-                excitation_hist=self.excitation_hist,
+                beam_photons=self.beam_photons_step,
+                excitation_hist=self.excitation_hist_step,
                 substep_counter=self.substep_counter,
                 step_cap=self.step_cap,
                 step_max=self.step_max,
             )
+        for n, value in saved.items():
+            getattr(atoms, n)[0:1] = value
+        self.excitation_counter[0] = saved_count
+        self.substep_counter[:] = saved_substeps
+        self.excitation_hist_step[:] = 0
+        self.beam_photons_step[:] = 0
         print("Warmup step completed.")
 
     def step(
@@ -166,6 +183,8 @@ class Simulation:
         """
         # 0) Activate inactive atoms whose overshoot means they should start now
         # status: -1 = inactive (not yet "born"), 0 = dead, 1 = alive
+        self.excitation_hist_step[:] = 0
+        self.beam_photons_step[:] = 0
 
         inactive_mask = self.simulation_atoms.status == -1
         if np.any(inactive_mask):
@@ -213,11 +232,13 @@ class Simulation:
                 default_timestep=self.default_timestep,
                 kernel_seed=self.kernel_seed,
                 step=np.uint64(i),
-                excitation_hist=self.excitation_hist,
+                beam_photons=self.beam_photons_step,
+                excitation_hist=self.excitation_hist_step,
                 substep_counter=self.substep_counter,
                 step_cap=self.step_cap,
                 step_max=self.step_max,
             )
+        self.excitation_hist += self.excitation_hist_step
 
         # 5) Advance the step counter
         self.current_step = i + 1

@@ -66,6 +66,7 @@ def absorption_and_emission_default_timestep(
     default_timestep: float,
     kernel_seed: np.uint64,
     step: np.uint64,
+    beam_photons: I64Array,
     excitation_hist: I64Array | None = None,
     substep_counter: I64Array | None = None,
     step_cap: float = 0.0,
@@ -97,8 +98,12 @@ def absorption_and_emission_default_timestep(
         RNG key from the run's random_seed (src/rng.py).
     step : np.uint64
         Step index, RNG counter: every draw = f(kernel_seed, atom, step, draw).
+    beam_photons : ndarray
+        int64 (n_lasers,): scattering events per beam (the beam that drove the
+        absorption) are added in place.
     excitation_hist : ndarray, optional
-        Optional per-event histogram buffer.
+        int64 (n_ground_states, 3): events per (ground state, absorbed
+        polarization) are added in place.
     substep_counter : ndarray, optional
         Per-thread ``int64`` cells (length >= n_threads). Each inner while-loop
         iteration (one substep) increments ``substep_counter[tid]``. Lightweight
@@ -169,6 +174,7 @@ def absorption_and_emission_default_timestep(
         (nthreads, n_excited_states, n_ground_states, 3), dtype=np.float64
     )
     work_hist = np.zeros((nthreads, n_ground_states, 3), dtype=np.int64)
+    work_beam = np.zeros((nthreads, n_lasers), dtype=np.int64)
 
     for idx in prange(atom_ids.size):
         atom_id = atom_ids[idx]
@@ -438,6 +444,7 @@ def absorption_and_emission_default_timestep(
                 )
 
                 work_hist[tid, atom_ground_state, exciting_polarization] += 1
+                work_beam[tid, idx_laser] += 1
 
                 # compute branching ratios for selected excited state
                 for gs in range(n_ground_states):
@@ -505,11 +512,13 @@ def absorption_and_emission_default_timestep(
 
         # end while for atom
 
-    # per-thread histograms: a shared += in the prange lost ~0.2 % of counts
+    # per-thread counts: a shared += in the prange lost ~0.2 % of counts
     for t in range(nthreads):
         for gs in range(n_ground_states):
             for pol in range(3):
                 excitation_hist[gs, pol] += work_hist[t, gs, pol]
+        for j in range(n_lasers):
+            beam_photons[j] += work_beam[t, j]
 
     return
 
