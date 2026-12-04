@@ -35,7 +35,7 @@ CHECKPOINT_VERSION = 1
 # Per-atom arrays on Li6 that fully describe a Simulation's mutable state.
 # Add to this list (and bump CHECKPOINT_VERSION) if Li6 grows fields that
 # need to be preserved across a resume.
-_ATOM_ARRAYS = (
+ATOM_ARRAYS = (
     "positions",
     "velocities",
     "groundstates",
@@ -80,7 +80,7 @@ def save_checkpoint(
 
     atoms = sim.simulation_atoms
     npz_payload = {
-        name: np.asarray(getattr(atoms, name)) for name in _ATOM_ARRAYS
+        name: np.asarray(getattr(atoms, name)) for name in ATOM_ARRAYS
     }
     npz_payload["excitation_counter"] = np.asarray(sim.excitation_counter)
     npz_payload["excitation_hist"] = np.asarray(sim.excitation_hist)
@@ -176,7 +176,7 @@ def restore_atom_state(sim: Simulation, arrays: dict[str, np.ndarray]) -> None:
             f"{n_expected}. Did the input JSON change?"
         )
 
-    for name in _ATOM_ARRAYS:
+    for name in ATOM_ARRAYS:
         if name not in arrays:
             # Older checkpoint missing a newer field — skip silently and let
             # the field keep its default-constructed value.

@@ -18,6 +18,9 @@ from util.simulation_typing import ECSAtoms
 # Used to anchor the simulation_results directory regardless of CWD or the
 # location of the setup JSON files.
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+# per-step diagnostic files of a run, flushed together with result.csv
+DIAGNOSTIC_FILES = ("beam_photons.csv", "excitation_hist.csv")
+_POL_NAMES = ("sm", "pi", "sp")  # absorbed sigma-, pi, sigma+ (w.r.t. local B)
 
 
 class BatchSimulationWorker(QThread):
@@ -66,6 +69,8 @@ class BatchSimulationWorker(QThread):
         # buffering:
         self.run_buffers = {}  # run_idx -> list[str] (buffered CSV lines)
         self.run_buffer_size = buffer_size  # flush threshold
+        self.diag_fhs = {}  # run_idx -> {file name: handle}
+        self.diag_buffers = {}  # run_idx -> {file name: list[str]}
 
     # filesystem helper funcs
     def ensure_batch_root_and_folder(self) -> None:
@@ -113,11 +118,24 @@ class BatchSimulationWorker(QThread):
         self.run_header_written[idx] = False
         self.run_write_options[idx] = None
         self.run_buffers[idx] = []  # initialize buffer for this run
+        self.diag_fhs[idx] = {
+            n: open(os.path.join(run_folder, n), "a", newline="")
+            for n in DIAGNOSTIC_FILES
+        }
+        self.diag_buffers[idx] = {n: [] for n in DIAGNOSTIC_FILES}
         self.statusChanged.emit(f"Run folder ready: {run_folder}")
         return run_folder
 
     def flush_run_buffer(self, idx: int) -> None:
-        """Flush the buffer for run idx to disk."""
+        """Flush the buffers for run idx to disk."""
+        for n, dfh in self.diag_fhs.get(idx, {}).items():
+            dbuf = self.diag_buffers[idx][n]
+            if dbuf:
+                try:
+                    dfh.write("".join(dbuf))
+                    dfh.flush()
+                finally:
+                    self.diag_buffers[idx][n] = []
         fh = self.run_fhs.get(idx)
         buf = self.run_buffers.get(idx)
         if fh is None or buf is None:
@@ -152,6 +170,9 @@ class BatchSimulationWorker(QThread):
                 pass
             if idx in self.run_fhs:
                 del self.run_fhs[idx]
+        for dfh in self.diag_fhs.pop(idx, {}).values():
+            dfh.close()
+        self.diag_buffers.pop(idx, None)
         if idx in self.run_header_written:
             del self.run_header_written[idx]
         if idx in self.run_write_options:
@@ -305,6 +326,35 @@ class BatchSimulationWorker(QThread):
 
         if len(buf) >= self.run_buffer_size:
             self.flush_run_buffer(run_idx)
+
+    def _log_diagnostics(self, idx: int, step: int, sim) -> None:
+        """Buffer one row per diagnostic file; a new file gets its header first.
+
+        beam_photons.csv: step, beam_k = events driven by laser k.
+        excitation_hist.csv: step, g{gs}_{sm,pi,sp} = events per ground state
+        and absorbed polarization. Macro-particle events (x weight = photons).
+        """
+        fhs = self.diag_fhs.get(idx)
+        if fhs is None:
+            return
+        n_gs = sim.excitation_hist_step.shape[0]
+        rows = {
+            "beam_photons.csv": (
+                [f"beam_{k}" for k in range(sim.beam_photons_step.size)],
+                sim.beam_photons_step,
+            ),
+            "excitation_hist.csv": (
+                [f"g{g}_{p}" for g in range(n_gs) for p in _POL_NAMES],
+                sim.excitation_hist_step.ravel(),
+            ),
+        }
+        for n, (cols, counts) in rows.items():
+            buf = self.diag_buffers[idx][n]
+            if fhs[n].tell() == 0 and not buf:
+                buf.append("step," + ",".join(cols) + "\n")
+            buf.append(
+                f"{step}," + ",".join(str(int(c)) for c in counts) + "\n"
+            )
 
     # main run loop
     def run(self) -> None:
@@ -520,6 +570,8 @@ class BatchSimulationWorker(QThread):
                             self.statusChanged.emit(
                                 f"Error writing step results (run {idx} step {i}): {e}"
                             )
+                    if run_folder is not None:
+                        self._log_diagnostics(idx, i, sim)
 
                     progress = int((i + 1) / total_steps * 100)
                     self.progressChanged.emit(progress)

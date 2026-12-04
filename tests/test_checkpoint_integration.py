@@ -102,7 +102,7 @@ def test_checkpoint_round_trip(tiny_input):
     for i in range(3):
         sim.step(i)
     before = {name: np.array(getattr(sim.simulation_atoms, name)).copy()
-              for name in checkpoint._ATOM_ARRAYS}
+              for name in checkpoint.ATOM_ARRAYS}
     step_before = int(sim.current_step)
 
     dest = os.path.join(directory, "ckpt")
@@ -114,7 +114,7 @@ def test_checkpoint_round_trip(tiny_input):
     arrays, meta = checkpoint.load_checkpoint(dest)
     checkpoint.restore_atom_state(sim2, arrays)
     assert int(meta["current_step"]) == step_before
-    for name in checkpoint._ATOM_ARRAYS:
+    for name in checkpoint.ATOM_ARRAYS:
         np.testing.assert_array_equal(np.array(getattr(sim2.simulation_atoms, name)), before[name])
 
 
